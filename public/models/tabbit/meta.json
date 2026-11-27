@@ -1,0 +1,13 @@
+{
+  "id": "tabbit",
+  "name": "哆啦a梦",
+  "description": "A cheerful blue-and-white cat-like robot pet inspired by the reference image.",
+  "kind": "creature",
+  "spritesheet": "/models/tabbit/spritesheet.webp",
+  "poster": "/models/tabbit/poster.webp",
+  "preview": "/models/tabbit/preview.webp",
+  "cellSize": "192x208",
+  "cellWidth": 192,
+  "cellHeight": 208,
+  "spriteVersion": 1
+}

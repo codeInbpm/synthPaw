@@ -1,0 +1,13 @@
+{
+  "id": "hu-tao-1-pet",
+  "name": "小胡桃",
+  "description": "A compact chibi desk pet inspired by Hu Tao, with a small white ghost companion tucked close beside her.",
+  "kind": "person",
+  "spritesheet": "/models/hu-tao-1-pet/spritesheet.webp",
+  "poster": "/models/hu-tao-1-pet/poster.webp",
+  "preview": "/models/hu-tao-1-pet/preview.webp",
+  "cellSize": "192x208",
+  "cellWidth": 192,
+  "cellHeight": 208,
+  "spriteVersion": 1
+}

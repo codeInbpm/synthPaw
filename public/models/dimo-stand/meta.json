@@ -1,0 +1,13 @@
+{
+  "id": "dimo-stand",
+  "name": "Dimo",
+  "description": "Dimo is a lively blue-and-white small fantasy sprite, like a kitten-fox crossed with a baby dragon, brave and energetic.",
+  "kind": "object",
+  "spritesheet": "/models/dimo-stand/spritesheet.webp",
+  "poster": "/models/dimo-stand/poster.webp",
+  "preview": "/models/dimo-stand/preview.webp",
+  "cellSize": "192x208",
+  "cellWidth": 192,
+  "cellHeight": 208,
+  "spriteVersion": 1
+}

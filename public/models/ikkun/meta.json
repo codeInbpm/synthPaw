@@ -1,0 +1,13 @@
+{
+  "id": "ikkun",
+  "name": "ikkun",
+  "description": "灰色刘海、圆眼红腮、穿黑色背带裤和白色背带的团雀风数字宠物。.",
+  "kind": "object",
+  "spritesheet": "/models/ikkun/spritesheet.webp",
+  "poster": "/models/ikkun/poster.webp",
+  "preview": "/models/ikkun/preview.webp",
+  "cellSize": "192x208",
+  "cellWidth": 192,
+  "cellHeight": 208,
+  "spriteVersion": 1
+}

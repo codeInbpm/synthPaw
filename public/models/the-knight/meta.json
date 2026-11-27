@@ -1,0 +1,13 @@
+{
+  "id": "the-knight",
+  "name": "The Knight",
+  "description": "A tiny pixel-art void knight with a white horned mask, black oval eyes, dark cloak, and small nail blade.",
+  "kind": "creature",
+  "spritesheet": "/models/the-knight/spritesheet.webp",
+  "poster": "/models/the-knight/poster.webp",
+  "preview": "/models/the-knight/preview.webp",
+  "cellSize": "192x208",
+  "cellWidth": 192,
+  "cellHeight": 208,
+  "spriteVersion": 1
+}

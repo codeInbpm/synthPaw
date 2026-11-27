@@ -1,0 +1,13 @@
+{
+  "id": "bocchi-chibi",
+  "name": "Bocchi Chibi",
+  "description": "A chibi Bocchi companion for Codex.",
+  "kind": "person",
+  "spritesheet": "/models/bocchi-chibi/spritesheet.webp",
+  "poster": "/models/bocchi-chibi/poster.webp",
+  "preview": "/models/bocchi-chibi/preview.webp",
+  "cellSize": "192x208",
+  "cellWidth": 192,
+  "cellHeight": 208,
+  "spriteVersion": 1
+}

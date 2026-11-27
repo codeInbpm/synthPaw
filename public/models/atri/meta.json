@@ -1,0 +1,13 @@
+{
+  "id": "atri",
+  "name": "Atri",
+  "description": "A cute chibi Atri-inspired digital companion with pale ash-blonde twin tails, red eyes, blue sailor collar, red necktie, oversized white coat-dress, and tiny bare feet.",
+  "kind": "person",
+  "spritesheet": "/models/atri/spritesheet.webp",
+  "poster": "/models/atri/poster.webp",
+  "preview": "/models/atri/preview.webp",
+  "cellSize": "192x208",
+  "cellWidth": 192,
+  "cellHeight": 208,
+  "spriteVersion": 1
+}

@@ -1,0 +1,13 @@
+{
+  "id": "alpha-gengar",
+  "name": "Alpha Gengar",
+  "description": "An alpha version of deep-purple ghost with red eyes, a mischievous face.",
+  "kind": "creature",
+  "spritesheet": "/models/alpha-gengar/spritesheet.webp",
+  "poster": "/models/alpha-gengar/poster.webp",
+  "preview": "/models/alpha-gengar/preview.webp",
+  "cellSize": "192x208",
+  "cellWidth": 192,
+  "cellHeight": 208,
+  "spriteVersion": 1
+}
