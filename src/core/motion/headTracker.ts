@@ -20,8 +20,6 @@ export interface TrackerState {
   headYaw: number;
   headShiftX: number;
   headShiftY: number;
-  eyeOffsetX: number;
-  eyeOffsetY: number;
   distanceWeight: number;
 }
 
@@ -61,24 +59,18 @@ export class HeadTracker {
   private rawTargetYaw = 0;
   private rawTargetShiftX = 0;
   private rawTargetShiftY = 0;
-  private rawTargetEyeX = 0;
-  private rawTargetEyeY = 0;
   private rawTargetDistWeight = 0;
 
   // 有效平滑目标
   private targetYaw = 0;
   private targetShiftX = 0;
   private targetShiftY = 0;
-  private targetEyeX = 0;
-  private targetEyeY = 0;
   private targetDistWeight = 0;
 
   private current = reactive<TrackerState>({
     headYaw: 0,
     headShiftX: 0,
     headShiftY: 0,
-    eyeOffsetX: 0,
-    eyeOffsetY: 0,
     distanceWeight: 0,
   });
 
@@ -111,8 +103,6 @@ export class HeadTracker {
   private readonly MAX_SHIFT_X = 5.0;
   private readonly MAX_SHIFT_Y = 3.0;
   private readonly MAX_HEAD_YAW = 4.0;
-  private readonly MAX_EYE_X = 3.5;
-  private readonly MAX_EYE_Y = 2.5;
 
   // 注意力衰减（8s 松弛 / 20s 归零）与随机偷看（25~60s 一次，持续 1.2s，幅度 ×0.6）
   private readonly DECAY_DELAY_MS = 8000;
@@ -249,8 +239,6 @@ export class HeadTracker {
     this.rawTargetShiftX = cosT * this.MAX_SHIFT_X * weight;
     this.rawTargetShiftY = sinT * this.MAX_SHIFT_Y * weight;
     this.rawTargetYaw = cosT * this.MAX_HEAD_YAW * weight;
-    this.rawTargetEyeX = cosT * this.MAX_EYE_X * weight;
-    this.rawTargetEyeY = sinT * this.MAX_EYE_Y * weight;
 
     // 4. 刷新注意力状态为活跃，并重设 8s 衰减 / 20s 归零计时器
     this.clearAttentionTimers();
@@ -325,8 +313,6 @@ export class HeadTracker {
     this.rawTargetShiftX = cosT * this.MAX_SHIFT_X * amp;
     this.rawTargetShiftY = sinT * this.MAX_SHIFT_Y * amp;
     this.rawTargetYaw = cosT * this.MAX_HEAD_YAW * amp;
-    this.rawTargetEyeX = cosT * this.MAX_EYE_X * amp;
-    this.rawTargetEyeY = sinT * this.MAX_EYE_Y * amp;
 
     this.applyWeightedTargets();
 
@@ -366,15 +352,11 @@ export class HeadTracker {
     this.targetYaw = 0;
     this.targetShiftX = 0;
     this.targetShiftY = 0;
-    this.targetEyeX = 0;
-    this.targetEyeY = 0;
     this.targetDistWeight = 0;
 
     this.current.headYaw = 0;
     this.current.headShiftX = 0;
     this.current.headShiftY = 0;
-    this.current.eyeOffsetX = 0;
-    this.current.eyeOffsetY = 0;
     this.current.distanceWeight = 0;
 
     this.stopLoop();
@@ -385,8 +367,6 @@ export class HeadTracker {
     this.rawTargetYaw = 0;
     this.rawTargetShiftX = 0;
     this.rawTargetShiftY = 0;
-    this.rawTargetEyeX = 0;
-    this.rawTargetEyeY = 0;
     this.rawTargetDistWeight = 0;
   }
 
@@ -418,8 +398,6 @@ export class HeadTracker {
     this.targetYaw = this.rawTargetYaw * totalWeight || 0;
     this.targetShiftX = this.rawTargetShiftX * totalWeight || 0;
     this.targetShiftY = this.rawTargetShiftY * totalWeight || 0;
-    this.targetEyeX = this.rawTargetEyeX * totalWeight || 0;
-    this.targetEyeY = this.rawTargetEyeY * totalWeight || 0;
     this.targetDistWeight = Math.min(1, this.rawTargetDistWeight * totalWeight) || 0;
 
     if (!this.isConverged()) {
@@ -436,8 +414,6 @@ export class HeadTracker {
       Math.abs(this.targetYaw - this.current.headYaw) < eps &&
       Math.abs(this.targetShiftX - this.current.headShiftX) < eps &&
       Math.abs(this.targetShiftY - this.current.headShiftY) < eps &&
-      Math.abs(this.targetEyeX - this.current.eyeOffsetX) < eps &&
-      Math.abs(this.targetEyeY - this.current.eyeOffsetY) < eps &&
       Math.abs(this.targetDistWeight - this.current.distanceWeight) < eps
     );
   }
@@ -446,8 +422,6 @@ export class HeadTracker {
     this.current.headYaw = this.targetYaw;
     this.current.headShiftX = this.targetShiftX;
     this.current.headShiftY = this.targetShiftY;
-    this.current.eyeOffsetX = this.targetEyeX;
-    this.current.eyeOffsetY = this.targetEyeY;
     this.current.distanceWeight = this.targetDistWeight;
   }
 
@@ -471,8 +445,6 @@ export class HeadTracker {
 
       this.current.headShiftX += (this.targetShiftX - this.current.headShiftX) * alphaShift;
       this.current.headShiftY += (this.targetShiftY - this.current.headShiftY) * alphaShift;
-      this.current.eyeOffsetX += (this.targetEyeX - this.current.eyeOffsetX) * alphaShift;
-      this.current.eyeOffsetY += (this.targetEyeY - this.current.eyeOffsetY) * alphaShift;
 
       this.current.headYaw += (this.targetYaw - this.current.headYaw) * alphaYaw;
       this.current.distanceWeight += (this.targetDistWeight - this.current.distanceWeight) * alphaWeight;

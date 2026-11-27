@@ -92,19 +92,51 @@ const tracker = globalHeadTracker.getState();
 // 无头层模型的整层轴心：颈部偏上，倾斜读作「扭身」而不是「要倒」
 const BODY_PIVOT_ORIGIN = '50% 45%';
 
-// 有独立头层时：身体只跟 1/4 的倾斜，其余交给头层，形成「身先动、头再跟」的层次
+// 有独立头层时：身体只跟 1/4 的倾斜，其余交给头层。两者同吃一个 headYaw、同帧启动，
+// 所以差异是「转动 vs 倾斜」，不是「头比身体慢半拍」。
 const BODY_YAW_GAIN_WITH_HEAD = 0.25;
 const HEAD_YAW_EXTRA = 1.35;
 
 // 头层只在直立姿态生效：躺下/跳跃的帧里脖子位置完全不同，固定头层会切错
 const HEAD_LAYER_STATES: PetState[] = ['idle', 'bored', 'speak', 'walk', 'typing'];
 
+const headPivotOrigin = computed(() => currentModel.value.headPivot || '50% 49%');
+
+// 图集必须能被 cell 整除：v2 图集（不同列数/行高）若 cell 配置没同步，背景定位会静默把角色
+// 横切一半，而这类错误在 11 个模型里靠肉眼逐个看是发现不了的 —— 加载期直接判并降级。
+const sheetMisaligned = ref(false);
+let probeToken = 0;
+
+const probeSheet = () => {
+  const m = currentModel.value;
+  const src = m.spritesheet;
+  const cw = cellWidth.value;
+  const ch = cellHeight.value;
+  sheetMisaligned.value = false;
+  if (!src || cw <= 0 || ch <= 0) return;
+
+  const token = ++probeToken;
+  const img = new Image();
+  img.onload = () => {
+    if (token !== probeToken) return;
+    const bad = img.naturalWidth % cw !== 0 || img.naturalHeight % ch !== 0;
+    if (bad) {
+      console.warn(
+        `[Pet] 图集与 cell 不整除：${m.id} 图集 ${img.naturalWidth}×${img.naturalHeight}，` +
+        `cell ${cw}×${ch}。已关闭该模型的头层，请核对 index.json 的 cellWidth / cellHeight。`,
+      );
+    }
+    sheetMisaligned.value = bad;
+  };
+  img.src = src;
+};
+
+watch(() => [currentModel.value.id, cellWidth.value, cellHeight.value], probeSheet, { immediate: true });
+
 const hasHeadLayer = computed(() => {
   const m = currentModel.value;
-  return !!m.headLayer && !!m.bodyLayer && HEAD_LAYER_STATES.includes(props.state);
+  return !!m.headLayer && !!m.bodyLayer && !sheetMisaligned.value && HEAD_LAYER_STATES.includes(props.state);
 });
-
-const headPivotOrigin = computed(() => currentModel.value.headPivot || '50% 49%');
 
 /** 身体层（无头层时即原有的整层变换；S1.5 确认保留等距 rotate） */
 const bodyGazeTransform = computed(() => {

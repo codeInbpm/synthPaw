@@ -26,8 +26,6 @@ export interface PetModelMeta {
   spritesheet?: string;
   poster?: string;
   preview?: string;
-  eyesSheet?: string;
-  hasEyes?: boolean;
   cellWidth?: number;
   cellHeight?: number;
   avatarIcon?: string;
@@ -105,8 +103,6 @@ function normalizeExternalModel(raw: any): PetModelMeta {
     spritesheet: raw.spritesheet ? String(raw.spritesheet) : undefined,
     poster: raw.poster ? String(raw.poster) : undefined,
     preview: raw.preview ? String(raw.preview) : undefined,
-    eyesSheet: raw.eyesSheet ? String(raw.eyesSheet) : undefined,
-    hasEyes: Boolean(raw.hasEyes),
     headLayer: raw.headLayer ? String(raw.headLayer) : undefined,
     bodyLayer: raw.bodyLayer ? String(raw.bodyLayer) : undefined,
     headPivot: raw.headPivot ? String(raw.headPivot) : undefined,

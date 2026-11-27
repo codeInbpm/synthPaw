@@ -39,6 +39,29 @@ function resolveModelAssetUrl(modelsDir: string, assetPath?: string): string | u
   return pathToFileURL(path.join(modelsDir, rel)).toString();
 }
 
+// 头层轴心：优先取 index.json 的 headPivot；缺省时回落读 build_head_layer.py 写出的 head-pivot.txt。
+// 重新生成头层后轴心会变，若只靠手工同步 index.json，忘了就会绕错点旋转且没有任何报错。
+const PIVOT_PATTERN = /^\d+(\.\d+)?%\s+\d+(\.\d+)?%$/;
+
+function resolveHeadPivot(modelsDir: string, id: string, declared?: unknown): string | undefined {
+  if (typeof declared === 'string' && PIVOT_PATTERN.test(declared.trim())) {
+    return declared.trim();
+  }
+  try {
+    const pivotFile = path.join(modelsDir, id, 'head-pivot.txt');
+    if (fs.existsSync(pivotFile)) {
+      const raw = fs.readFileSync(pivotFile, 'utf-8').trim();
+      if (PIVOT_PATTERN.test(raw)) {
+        return raw;
+      }
+      console.warn('[Main] head-pivot.txt 格式不合法，已忽略:', pivotFile, raw);
+    }
+  } catch (e) {
+    console.warn('[Main] 读取 head-pivot.txt 失败:', e);
+  }
+  return undefined;
+}
+
 // 获取可靠加载的 Preload 脚本路径（优先使用 CJS 构建产物，彻底规避 ESM 模块化报错）
 function getPreloadPath(): string {
   const cjsPath = path.join(__dirname, 'preload.cjs');
@@ -496,8 +519,6 @@ ipcMain.handle('models-get-list', () => {
 
     return list.map((item: any) => {
       const id = String(item.id || '');
-      const eyesPath = id ? path.join(modelsDir, id, 'eyes.webp') : '';
-      const hasEyes = Boolean(eyesPath && fs.existsSync(eyesPath));
       // 头层按文件探测：目录里有 head.webp + body.webp 就自动启用转头，不需要在 index.json 里声明
       const headPath = id ? path.join(modelsDir, id, 'head.webp') : '';
       const bodyPath = id ? path.join(modelsDir, id, 'body.webp') : '';
@@ -509,11 +530,9 @@ ipcMain.handle('models-get-list', () => {
         spritesheet: resolveModelAssetUrl(modelsDir, item.spritesheet),
         poster: resolveModelAssetUrl(modelsDir, item.poster),
         preview: resolveModelAssetUrl(modelsDir, item.preview),
-        eyesSheet: hasEyes ? resolveModelAssetUrl(modelsDir, `/models/${id}/eyes.webp`) : undefined,
-        hasEyes,
         headLayer: resolveModelAssetUrl(modelsDir, hasHeadLayer ? (item.headLayer || `/models/${id}/head.webp`) : undefined),
         bodyLayer: resolveModelAssetUrl(modelsDir, hasHeadLayer ? (item.bodyLayer || `/models/${id}/body.webp`) : undefined),
-        headPivot: hasHeadLayer ? (item.headPivot || undefined) : undefined,
+        headPivot: hasHeadLayer ? resolveHeadPivot(modelsDir, id, item.headPivot) : undefined,
         cellWidth: Number(item.cellWidth) || 192,
         cellHeight: Number(item.cellHeight) || 208,
       };
