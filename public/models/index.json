@@ -1,5 +1,21 @@
 [
   {
+    "id": "shinchan",
+    "name": "小新",
+    "description": "A tiny mischievous kindergarten-boy companion in a red shirt and yellow shorts.",
+    "kind": "person",
+    "spritesheet": "/models/shinchan/spritesheet.webp",
+    "headLayer": "/models/shinchan/head.webp",
+    "bodyLayer": "/models/shinchan/body.webp",
+    "headPivot": "49.7% 49.5%",
+    "poster": "/models/shinchan/poster.webp",
+    "preview": "/models/shinchan/preview.webp",
+    "cellSize": "192x208",
+    "cellWidth": 192,
+    "cellHeight": 208,
+    "spriteVersion": 1
+  },
+  {
     "id": "bocchi-chibi",
     "name": "Bocchi Chibi",
     "description": "A chibi Bocchi companion for Codex.",

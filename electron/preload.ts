@@ -9,6 +9,28 @@ export interface SystemMetrics {
   totalMemMb: number;    // 总内存 MB
 }
 
+export interface KeyInputPayload {
+  key: string;
+  keyCode: number;
+  time: number;
+}
+
+export interface MouseMovePayload {
+  x: number;
+  y: number;
+  dx?: number;
+  dy?: number;
+  time: number;
+}
+
+export interface MouseClickPayload {
+  button: 'left' | 'right' | 'middle' | 'other';
+  action: 'down' | 'up';
+  x: number;
+  y: number;
+  time: number;
+}
+
 // 向渲染进程（Vue 前端）暴露安全的系统 API
 contextBridge.exposeInMainWorld('electronAPI', {
   minimizeWindow: () => ipcRenderer.send('window-minimize'),
@@ -32,4 +54,35 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('system-metrics-update', (_event, metrics) => callback(metrics));
   },
   getSystemMetrics: (): Promise<SystemMetrics> => ipcRenderer.invoke('system-get-metrics'),
+
+  // 全局键鼠事件监听与控制
+  onKeyInput: (callback: (payload: KeyInputPayload) => void) => {
+    const handler = (_event: any, payload: KeyInputPayload) => callback(payload);
+    ipcRenderer.on('input-key-event', handler);
+    return () => ipcRenderer.removeListener('input-key-event', handler);
+  },
+  onMouseMove: (callback: (payload: MouseMovePayload) => void) => {
+    const handler = (_event: any, payload: MouseMovePayload) => callback(payload);
+    ipcRenderer.on('input-mouse-move', handler);
+    return () => ipcRenderer.removeListener('input-mouse-move', handler);
+  },
+  onMouseClick: (callback: (payload: MouseClickPayload) => void) => {
+    const handler = (_event: any, payload: MouseClickPayload) => callback(payload);
+    ipcRenderer.on('input-mouse-click', handler);
+    return () => ipcRenderer.removeListener('input-mouse-click', handler);
+  },
+  setKeyMouseSyncEnabled: (enabled: boolean): Promise<boolean> => {
+    return ipcRenderer.invoke('input-sync-set-enabled', enabled);
+  },
+  getKeyMouseSyncStatus: (): Promise<boolean> => {
+    return ipcRenderer.invoke('input-sync-get-status');
+  },
+
+  // 视线追踪与动态模型清单 IPC
+  updatePetCenterOffset: (offset: { x: number; y: number }) => {
+    ipcRenderer.send('pet-update-center-offset', offset);
+  },
+  getModels: (): Promise<any[]> => {
+    return ipcRenderer.invoke('models-get-list');
+  },
 });

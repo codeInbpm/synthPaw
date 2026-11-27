@@ -2,8 +2,9 @@ import { app, BrowserWindow, ipcMain, screen, dialog } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import Store from 'electron-store';
+import { globalInputListener } from './inputListener';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -11,6 +12,32 @@ const __dirname = path.dirname(__filename);
 let mainWindow: BrowserWindow | null = null;
 let controlWindow: BrowserWindow | null = null;
 let metricsTimer: NodeJS.Timeout | null = null;
+
+// 宠物中心相对于窗口左上角的逻辑像素偏移（由渲染进程实测上报，默认回退 110/120）
+const PET_CENTER_CALIBRATION = { x: 0, y: 0 };
+let petCenterOffset = { x: 110, y: 120 };
+
+function resolveModelsDir(): string {
+  const isDev = !!process.env.VITE_DEV_SERVER_URL;
+  const candidates = isDev
+    ? [path.join(__dirname, '../public/models'), path.join(__dirname, '../dist/models')]
+    : [path.join(__dirname, '../dist/models'), path.join(__dirname, '../public/models')];
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, 'index.json'))) {
+      return dir;
+    }
+  }
+  return candidates[0];
+}
+
+function resolveModelAssetUrl(modelsDir: string, assetPath?: string): string | undefined {
+  if (!assetPath) return undefined;
+  if (process.env.VITE_DEV_SERVER_URL) {
+    return assetPath;
+  }
+  const rel = assetPath.replace(/^\/?models\//, '');
+  return pathToFileURL(path.join(modelsDir, rel)).toString();
+}
 
 // 获取可靠加载的 Preload 脚本路径（优先使用 CJS 构建产物，彻底规避 ESM 模块化报错）
 function getPreloadPath(): string {
@@ -122,6 +149,7 @@ const store = new Store({
       apiKey: '',
       apiBaseUrl: 'https://api.openai.com/v1',
       modelName: 'gpt-4o-mini',
+      keyMouseSync: true,
     },
     inventory: {
       capacity: 20,
@@ -209,26 +237,36 @@ function createWindow() {
     }
   }, 1000);
 
-  // 解析并加载页面
+  // 解析并加载页面（GAZE_DEBUG=1 开视线调试浮层；MODEL_AUDIT=1 开全模型回归自检）
+  const flag = (name: string) => Boolean(process.env[name] && process.env[name] !== '0');
+  const debugQuery: Record<string, string> = {};
+  if (flag('GAZE_DEBUG')) debugQuery.gazeDebug = '1';
+  if (flag('MODEL_AUDIT')) debugQuery.modelAudit = '1';
+  const hasDebugQuery = Object.keys(debugQuery).length > 0;
+  const debugSearch = new URLSearchParams(debugQuery).toString();
+
   const rawDevUrl = process.env.VITE_DEV_SERVER_URL;
   if (rawDevUrl) {
     let cleanUrl = rawDevUrl.trim().split(/\s+/)[0];
     cleanUrl = cleanUrl.replace('localhost', '127.0.0.1');
-    
+    if (hasDebugQuery) {
+      cleanUrl += (cleanUrl.includes('?') ? '&' : '?') + debugSearch;
+    }
+
     const tryLoad = (retries = 5) => {
       mainWindow?.loadURL(cleanUrl).catch(() => {
         if (retries > 0) {
           setTimeout(() => tryLoad(retries - 1), 500);
         } else {
           const distIndex = path.join(__dirname, '../dist/index.html');
-          mainWindow?.loadFile(distIndex);
+          mainWindow?.loadFile(distIndex, hasDebugQuery ? { query: debugQuery } : undefined);
         }
       });
     };
     tryLoad();
   } else {
     const distIndex = path.join(__dirname, '../dist/index.html');
-    mainWindow.loadFile(distIndex);
+    mainWindow.loadFile(distIndex, hasDebugQuery ? { query: debugQuery } : undefined);
   }
 }
 
@@ -431,9 +469,126 @@ ipcMain.handle('system-get-metrics', () => {
   return latestMetrics;
 });
 
+// 宠物中心点本地偏移上报 IPC（由渲染进程实测 .cyber-anime-pet 相对窗口左上角位置）
+ipcMain.on('pet-update-center-offset', (_event, offset: { x?: number; y?: number }) => {
+  if (
+    offset &&
+    typeof offset.x === 'number' &&
+    typeof offset.y === 'number' &&
+    Number.isFinite(offset.x) &&
+    Number.isFinite(offset.y)
+  ) {
+    petCenterOffset = { x: offset.x, y: offset.y };
+  }
+});
+
+// 从磁盘读取模型清单（开发态读 public/models，生产态读 dist/models，避免 file:// fetch 限制）
+ipcMain.handle('models-get-list', () => {
+  try {
+    const modelsDir = resolveModelsDir();
+    const indexPath = path.join(modelsDir, 'index.json');
+    if (!fs.existsSync(indexPath)) {
+      return [];
+    }
+    const raw = fs.readFileSync(indexPath, 'utf-8');
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return [];
+
+    return list.map((item: any) => {
+      const id = String(item.id || '');
+      const eyesPath = id ? path.join(modelsDir, id, 'eyes.webp') : '';
+      const hasEyes = Boolean(eyesPath && fs.existsSync(eyesPath));
+      // 头层按文件探测：目录里有 head.webp + body.webp 就自动启用转头，不需要在 index.json 里声明
+      const headPath = id ? path.join(modelsDir, id, 'head.webp') : '';
+      const bodyPath = id ? path.join(modelsDir, id, 'body.webp') : '';
+      const hasHeadLayer = Boolean(headPath && bodyPath && fs.existsSync(headPath) && fs.existsSync(bodyPath));
+      return {
+        ...item,
+        id,
+        renderer: 'spritesheet',
+        spritesheet: resolveModelAssetUrl(modelsDir, item.spritesheet),
+        poster: resolveModelAssetUrl(modelsDir, item.poster),
+        preview: resolveModelAssetUrl(modelsDir, item.preview),
+        eyesSheet: hasEyes ? resolveModelAssetUrl(modelsDir, `/models/${id}/eyes.webp`) : undefined,
+        hasEyes,
+        headLayer: resolveModelAssetUrl(modelsDir, hasHeadLayer ? (item.headLayer || `/models/${id}/head.webp`) : undefined),
+        bodyLayer: resolveModelAssetUrl(modelsDir, hasHeadLayer ? (item.bodyLayer || `/models/${id}/body.webp`) : undefined),
+        headPivot: hasHeadLayer ? (item.headPivot || undefined) : undefined,
+        cellWidth: Number(item.cellWidth) || 192,
+        cellHeight: Number(item.cellHeight) || 208,
+      };
+    });
+  } catch (e) {
+    console.error('[Main] Failed to read models/index.json:', e);
+    return [];
+  }
+});
+
+// 键鼠同步状态控制 IPC
+ipcMain.handle('input-sync-set-enabled', (_event, enabled: boolean) => {
+  globalInputListener.setEnabled(!!enabled);
+  const currentSettings = (store.get('settings') as any) || {};
+  store.set('settings', { ...currentSettings, keyMouseSync: !!enabled });
+  return true;
+});
+
+ipcMain.handle('input-sync-get-status', () => {
+  return globalInputListener.getEnabled();
+});
+
 // 生命周期
 app.whenReady().then(() => {
   createWindow();
+
+  // 配置全局键鼠事件分发到主渲染窗口
+  globalInputListener.setCallbacks({
+    onKeyDown: (payload) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('input-key-event', payload);
+      }
+    },
+    onMouseMove: (payload) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        try {
+          const [winX, winY] = mainWindow.getPosition();
+          const petCenterX = winX + petCenterOffset.x + PET_CENTER_CALIBRATION.x;
+          const petCenterY = winY + petCenterOffset.y + PET_CENTER_CALIBRATION.y;
+          const cursor = screen.getCursorScreenPoint();
+          const curX = cursor ? cursor.x : payload.x;
+          const curY = cursor ? cursor.y : payload.y;
+
+          const dx = curX - petCenterX;
+          const dy = curY - petCenterY;
+
+          mainWindow.webContents.send('input-mouse-move', {
+            ...payload,
+            x: curX,
+            y: curY,
+            dx,
+            dy,
+          });
+        } catch (e) {
+          mainWindow.webContents.send('input-mouse-move', payload);
+        }
+      }
+    },
+    onMouseDown: (payload) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('input-mouse-click', payload);
+      }
+    },
+    onMouseUp: (payload) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('input-mouse-click', payload);
+      }
+    },
+  });
+
+  // 读取设置初始化键鼠同步监听状态
+  const userSettings = (store.get('settings') as any) || {};
+  const isSyncEnabled = userSettings.keyMouseSync !== false;
+  globalInputListener.setEnabled(isSyncEnabled);
+  globalInputListener.start();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -443,6 +598,7 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  globalInputListener.stop();
   if (metricsTimer) {
     clearInterval(metricsTimer);
     metricsTimer = null;
@@ -450,4 +606,8 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit();
   }
+});
+
+app.on('will-quit', () => {
+  globalInputListener.stop();
 });

@@ -59,6 +59,30 @@ export const STATE_METAS: Record<PetState, StateMeta> = {
     frameRate: 4,
     totalFrames: 4,
   },
+  typing: {
+    name: 'typing',
+    label: '键盘敲击',
+    duration: 800,
+    nextState: 'idle',
+    frameRate: 10,
+    totalFrames: 4,
+  },
+  mouseMove: {
+    name: 'mouseMove',
+    label: '鼠标循迹',
+    duration: 600,
+    nextState: 'idle',
+    frameRate: 8,
+    totalFrames: 4,
+  },
+  mouseClick: {
+    name: 'mouseClick',
+    label: '鼠标点击',
+    duration: 500,
+    nextState: 'idle',
+    frameRate: 10,
+    totalFrames: 4,
+  },
 };
 
 export class PetStateMachine {
@@ -92,12 +116,42 @@ export class PetStateMachine {
 
   // 切换宠物状态
   public setState(newState: PetState, customDuration?: number) {
-    // 生病状态具有最高优先级：若处于生病，除特殊动作(drag/speak/happy短暂展示/sleep)外，不能切到普通待机或无聊漫步
+    // 优先级 1：生病状态具有最高优先级约束
     if (this.isSick && !['sick', 'drag', 'speak', 'happy', 'sleep'].includes(newState)) {
       newState = 'sick';
     }
 
-    if (this.currentState.value === newState && newState !== 'happy') {
+    // 优先级 2：悬空拖拽与 AI 对话不可被外来普通键鼠事件打断
+    if ((this.currentState.value === 'drag' || this.currentState.value === 'speak') && 
+        ['typing', 'mouseMove', 'mouseClick', 'walk', 'bored'].includes(newState)) {
+      return;
+    }
+
+    // 优先级 3：打字输入（typing）优先级高于单纯鼠标漂移（mouseMove）
+    if (this.currentState.value === 'typing' && newState === 'mouseMove') {
+      return;
+    }
+
+    const meta = STATE_METAS[newState];
+    const duration = customDuration ?? meta?.duration;
+
+    // 若新旧状态相同，对连续触发型动作（typing, mouseMove, mouseClick, happy）仅刷新回退计时器，避免打断动画帧循环
+    if (this.currentState.value === newState) {
+      if (['typing', 'mouseMove', 'mouseClick', 'happy'].includes(newState)) {
+        if (this.stateTimer) {
+          clearTimeout(this.stateTimer);
+          this.stateTimer = null;
+        }
+        if (duration && meta?.nextState) {
+          this.stateTimer = window.setTimeout(() => {
+            if (this.isSick) {
+              this.setState('sick');
+            } else {
+              this.setState(meta.nextState!);
+            }
+          }, duration);
+        }
+      }
       return;
     }
 
@@ -111,9 +165,6 @@ export class PetStateMachine {
     this.resetAnimationLoop();
 
     // 如果该状态有持续时间或指定了时长，到期后自动切回下一状态
-    const meta = STATE_METAS[newState];
-    const duration = customDuration ?? meta?.duration;
-
     if (duration && meta?.nextState) {
       this.stateTimer = window.setTimeout(() => {
         // 如果依然处于生病状态，自动流转回 sick 状态，否则回默认 nextState (idle)
@@ -165,8 +216,8 @@ export class PetStateMachine {
   // 宠物自发行为定时检查（无操作过久自动发呆/睡觉/维持生病）
   private startBehaviorCheck() {
     window.setInterval(() => {
-      // 拖拽或说话过程中不打断
-      if (this.currentState.value === 'drag' || this.currentState.value === 'speak') {
+      // 拖拽、说话或键鼠操作活跃过程中不打断
+      if (['drag', 'speak', 'typing', 'mouseMove', 'mouseClick'].includes(this.currentState.value)) {
         return;
       }
 

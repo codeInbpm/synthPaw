@@ -5,17 +5,15 @@ import { STATE_METAS } from '../../core/state-machine/petStateMachine';
 import { cyberSound } from '../../core/sound/cyberSound';
 import { 
   modelManager, 
-  PRESET_MODELS, 
-  PRESET_OUTFITS, 
   PRESET_ACCESSORIES,
   type PetModelMeta,
-  type OutfitMeta,
   type AccessoryMeta 
 } from '../../core/pet-models/modelManager';
 import { windowSync } from '../../core/sync/windowSync';
 import { inventoryManager } from '../../core/inventory/inventoryManager';
 import { getItemDefinition } from '../../core/inventory/itemRegistry';
 import type { ItemCategory, ItemRarity, InventorySlot, ItemUseResult } from '../../core/inventory/types';
+import { globalHeadTracker, type GazeSensitivity } from '../../core/motion/headTracker';
 
 const props = withDefaults(defineProps<{
   visible: boolean;
@@ -69,14 +67,13 @@ const emit = defineEmits<{
   (e: 'select-custom-image'): void;
   (e: 'reset-default-avatar'): void;
   (e: 'model-changed', model: PetModelMeta): void;
-  (e: 'outfit-changed', outfit: OutfitMeta): void;
   (e: 'accessory-changed', accessory: AccessoryMeta): void;
   (e: 'item-used', result: ItemUseResult): void;
   (e: 'minimize'): void;
   (e: 'close-app'): void;
 }>();
 
-// 当前选中的 Tab: models(换模型), outfits(换衣服), custom(图片换装), actions(动作), status(动力), backpack(背包), settings(设置)
+// 当前选中的 Tab: models(换模型), outfits(配饰), custom(图片换装), actions(动作), status(动力), backpack(背包), settings(设置)
 const activeTab = ref<'models' | 'outfits' | 'custom' | 'actions' | 'status' | 'backpack' | 'settings'>('models');
 
 // 隐藏的原生文件上传引用
@@ -98,23 +95,6 @@ const handleSelectModel = (model: PetModelMeta) => {
   cyberSound.playHappy();
   emit('model-changed', model);
   windowSync.send('change-model', model);
-};
-
-// 换衣服（原创猫娘服装）
-const handleSelectOutfit = (outfit: OutfitMeta) => {
-  if (modelManager.currentModelId.value !== 'default-cyber-cat') {
-    modelManager.setModel('default-cyber-cat');
-    windowSync.send('change-model', modelManager.currentModel);
-  }
-  if (modelManager.customAvatarUrl.value) {
-    modelManager.setCustomAvatar(null);
-    emit('reset-default-avatar');
-    windowSync.send('set-custom-avatar', null);
-  }
-  modelManager.setOutfit(outfit.id);
-  cyberSound.playClick();
-  emit('outfit-changed', outfit);
-  windowSync.send('change-outfit', outfit);
 };
 
 // 换配饰
@@ -159,13 +139,33 @@ const handleTreat = () => {
 // 当前时钟更新（用于冷却计算）
 const currentTime = ref(Date.now());
 let cdTimer: number | null = null;
+let unsubSync: (() => void) | null = null;
+
 onMounted(() => {
   cdTimer = window.setInterval(() => {
     currentTime.value = Date.now();
   }, 1000);
+  loadKeyMouseSyncStatus();
+  loadHeadTrackStatus();
+
+  unsubSync = windowSync.on((msg) => {
+    if (msg.type === 'key-mouse-sync-changed' && typeof msg.payload === 'boolean') {
+      isKeyMouseSyncEnabled.value = msg.payload;
+    }
+    if (msg.type === 'gaze-sensitivity-changed' && typeof msg.payload === 'string') {
+      const level = msg.payload as GazeSensitivity;
+      gazeSensitivity.value = level;
+      globalHeadTracker.setSensitivity(level);
+    }
+    if (msg.type === 'head-track-enabled-changed' && typeof msg.payload === 'boolean') {
+      globalHeadTracker.setEnabled(msg.payload);
+      gazeSensitivity.value = globalHeadTracker.getSensitivity();
+    }
+  });
 });
 onUnmounted(() => {
   if (cdTimer) clearInterval(cdTimer);
+  if (unsubSync) unsubSync();
 });
 
 // 洗澡冷却倒计时 (8 分钟 = 480 秒)
@@ -292,6 +292,89 @@ const handleScale = (s: number) => {
 const handleToggleMute = () => {
   emit('toggle-mute');
   windowSync.send('toggle-mute');
+};
+
+// ==================== 键鼠同步开关相关逻辑 ====================
+const isKeyMouseSyncEnabled = ref(true);
+
+const loadKeyMouseSyncStatus = async () => {
+  if ((window as any).electronAPI?.getKeyMouseSyncStatus) {
+    try {
+      const status = await (window as any).electronAPI.getKeyMouseSyncStatus();
+      if (typeof status === 'boolean') {
+        isKeyMouseSyncEnabled.value = status;
+      }
+    } catch (e) {
+      console.warn('[ControlCenter] 获取键鼠同步状态失败:', e);
+    }
+  } else if ((window as any).electronAPI?.getStore) {
+    try {
+      const saved = await (window as any).electronAPI.getStore('settings.keyMouseSync');
+      if (typeof saved === 'boolean') {
+        isKeyMouseSyncEnabled.value = saved;
+      }
+    } catch (e) {
+      console.warn(e);
+    }
+  }
+};
+
+const handleToggleKeyMouseSync = async () => {
+  const newVal = !isKeyMouseSyncEnabled.value;
+  isKeyMouseSyncEnabled.value = newVal;
+  cyberSound.playClick();
+  if ((window as any).electronAPI?.setKeyMouseSyncEnabled) {
+    try {
+      await (window as any).electronAPI.setKeyMouseSyncEnabled(newVal);
+    } catch (e) {
+      console.warn('[ControlCenter] 设置键鼠同步开关失败:', e);
+    }
+  }
+  windowSync.send('key-mouse-sync-changed', newVal);
+};
+
+// ==================== 视线跟随灵敏度相关逻辑 ====================
+const GAZE_SENSITIVITY_OPTIONS: { value: GazeSensitivity; label: string }[] = [
+  { value: 'off', label: '关' },
+  { value: 'low', label: '低' },
+  { value: 'medium', label: '中' },
+  { value: 'high', label: '高' },
+];
+const gazeSensitivity = ref<GazeSensitivity>(globalHeadTracker.getSensitivity());
+
+const loadHeadTrackStatus = async () => {
+  if ((window as any).electronAPI?.getStore) {
+    try {
+      const savedSens = await (window as any).electronAPI.getStore('settings.gazeSensitivity');
+      if (savedSens && ['off', 'low', 'medium', 'high'].includes(savedSens)) {
+        gazeSensitivity.value = savedSens as GazeSensitivity;
+        globalHeadTracker.setSensitivity(savedSens as GazeSensitivity);
+        return;
+      }
+      const saved = await (window as any).electronAPI.getStore('settings.headTrackEnabled');
+      if (typeof saved === 'boolean') {
+        globalHeadTracker.setEnabled(saved);
+        gazeSensitivity.value = globalHeadTracker.getSensitivity();
+      }
+    } catch (e) {
+      console.warn(e);
+    }
+  }
+};
+
+const handleSelectGazeSensitivity = async (level: GazeSensitivity) => {
+  gazeSensitivity.value = level;
+  globalHeadTracker.setSensitivity(level);
+  cyberSound.playClick();
+  if ((window as any).electronAPI?.setStore) {
+    try {
+      await (window as any).electronAPI.setStore('settings.gazeSensitivity', level);
+      await (window as any).electronAPI.setStore('settings.headTrackEnabled', level !== 'off');
+    } catch (e) {
+      console.warn(e);
+    }
+  }
+  windowSync.send('gaze-sensitivity-changed', level);
 };
 
 // ==================== 赛博背包系统相关逻辑 ====================
@@ -468,9 +551,9 @@ const handleClaimAirdrop = () => {
         class="tab-btn" 
         :class="{ active: activeTab === 'outfits' }"
         @click="switchTab('outfits')"
-        title="切换衣服与配饰"
+        title="给角色戴挂件"
       >
-        👗 换衣服
+        🎩 配饰
       </button>
       <button 
         class="tab-btn" 
@@ -520,12 +603,12 @@ const handleClaimAirdrop = () => {
       <div v-if="activeTab === 'models'" class="tab-pane models-pane">
         <div class="section-title-bar">
           <span>✨ 精选模型库 (来自 Codex-Pets)</span>
-          <span class="sub-counter">共 {{ PRESET_MODELS.length }} 款模型</span>
+          <span class="sub-counter">共 {{ modelManager.models.value.length }} 款模型</span>
         </div>
         
         <div class="model-cards-grid">
           <div 
-            v-for="model in PRESET_MODELS" 
+            v-for="model in modelManager.models.value" 
             :key="model.id"
             class="model-card"
             :class="{ active: modelManager.currentModelId.value === model.id && !modelManager.customAvatarUrl.value }"
@@ -551,27 +634,6 @@ const handleClaimAirdrop = () => {
       <!-- 2. 换衣服与配饰 Tab -->
       <div v-if="activeTab === 'outfits'" class="tab-pane outfits-pane">
         <div class="section-title-bar">
-          <span>👗 原创猫娘专属服装衣柜</span>
-          <span class="sub-counter">{{ PRESET_OUTFITS.length }} 套服装</span>
-        </div>
-        <div class="outfit-grid">
-          <div 
-            v-for="outfit in PRESET_OUTFITS" 
-            :key="outfit.id"
-            class="outfit-card"
-            :class="{ active: modelManager.currentOutfitId.value === outfit.id && modelManager.currentModelId.value === 'default-cyber-cat' }"
-            @click="handleSelectOutfit(outfit)"
-          >
-            <div class="outfit-color-dot" :style="{ backgroundColor: outfit.themeColor }"></div>
-            <div class="outfit-content">
-              <div class="outfit-name">{{ outfit.name }}</div>
-              <div class="outfit-desc">{{ outfit.description }}</div>
-            </div>
-            <span v-if="modelManager.currentOutfitId.value === outfit.id && modelManager.currentModelId.value === 'default-cyber-cat'" class="outfit-check">✓</span>
-          </div>
-        </div>
-
-        <div class="section-title-bar" style="margin-top: 14px;">
           <span>🎩 全角色通用趣味挂件 / 配饰</span>
         </div>
         <div class="accessory-grid">
@@ -1034,9 +1096,54 @@ const handleClaimAirdrop = () => {
 
       <!-- 7. 系统设置 Tab -->
       <div v-if="activeTab === 'settings'" class="tab-pane settings-pane">
+        <!-- 键鼠同步开关 -->
         <div class="setting-row">
           <div class="setting-label">
-            <span>音效系统</span>
+            <span class="setting-title-line">
+              <span class="setting-icon">⌨️</span> 键鼠同步显示
+            </span>
+            <span class="sub-tip">感知键盘输入与鼠标移动/点击，显示赛博霓虹按键标签</span>
+          </div>
+          <button 
+            class="toggle-sync-btn" 
+            :class="{ active: isKeyMouseSyncEnabled, paused: !isKeyMouseSyncEnabled }"
+            @click="handleToggleKeyMouseSync"
+          >
+            {{ isKeyMouseSyncEnabled ? '⚡ 键鼠同步已开启' : '⚪ 同步已暂停' }}
+          </button>
+        </div>
+
+        <div class="setting-divider"></div>
+
+        <!-- 视线跟随灵敏度（关/低/中/高） -->
+        <div class="setting-row">
+          <div class="setting-label">
+            <span class="setting-title-line">
+              <span class="setting-icon">👀</span> 视线跟随灵敏度
+            </span>
+            <span class="sub-tip">调节桌宠注视鼠标的响应幅度（关 / 低 / 中 / 高）</span>
+          </div>
+          <div class="gaze-sens-group">
+            <button
+              v-for="opt in GAZE_SENSITIVITY_OPTIONS"
+              :key="opt.value"
+              type="button"
+              class="gaze-sens-btn"
+              :class="{ active: gazeSensitivity === opt.value, off: opt.value === 'off' && gazeSensitivity === 'off' }"
+              @click="handleSelectGazeSensitivity(opt.value)"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="setting-divider"></div>
+
+        <div class="setting-row">
+          <div class="setting-label">
+            <span class="setting-title-line">
+              <span class="setting-icon">🔊</span> 音效系统
+            </span>
             <span class="sub-tip">合成器音效与交互反馈声</span>
           </div>
           <button 
@@ -1334,66 +1441,6 @@ const handleClaimAirdrop = () => {
   color: #38bdf8;
   padding: 1px 4px;
   border-radius: 3px;
-}
-
-/* 2. 换装列表 */
-.outfit-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.outfit-card {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background: rgba(18, 26, 44, 0.75);
-  border: 1px solid rgba(0, 243, 255, 0.25);
-  border-radius: 8px;
-  padding: 10px 12px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.outfit-card:hover {
-  background: rgba(22, 33, 56, 0.95);
-  border-color: #00f3ff;
-}
-
-.outfit-card.active {
-  background: rgba(0, 243, 255, 0.15);
-  border-color: #00f3ff;
-  box-shadow: 0 0 12px rgba(0, 243, 255, 0.35);
-}
-
-.outfit-color-dot {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  box-shadow: 0 0 8px currentColor;
-  flex-shrink: 0;
-}
-
-.outfit-content {
-  flex: 1;
-}
-
-.outfit-name {
-  font-size: 12px;
-  font-weight: bold;
-  color: #ffffff;
-}
-
-.outfit-desc {
-  font-size: 10px;
-  color: #94a3b8;
-  margin-top: 2px;
-}
-
-.outfit-check {
-  color: #00f3ff;
-  font-weight: bold;
-  font-size: 14px;
 }
 
 /* 配饰 */
@@ -1904,6 +1951,83 @@ const handleClaimAirdrop = () => {
   font-size: 10px;
   color: #64748b;
   margin-top: 2px;
+}
+
+.setting-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: bold;
+  color: #f1f5f9;
+}
+
+.toggle-sync-btn {
+  background: rgba(0, 243, 255, 0.15);
+  border: 1px solid #00f3ff;
+  color: #00f3ff;
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  box-shadow: 0 0 8px rgba(0, 243, 255, 0.2);
+  white-space: nowrap;
+}
+
+.toggle-sync-btn.active:hover {
+  background: rgba(0, 243, 255, 0.28);
+  box-shadow: 0 0 14px rgba(0, 243, 255, 0.45);
+}
+
+.toggle-sync-btn.paused {
+  background: rgba(148, 163, 184, 0.15);
+  border-color: #64748b;
+  color: #94a3b8;
+  box-shadow: none;
+}
+
+.gaze-sens-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(100, 116, 139, 0.45);
+}
+
+.gaze-sens-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: #94a3b8;
+  border-radius: 5px;
+  padding: 4px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s;
+  white-space: nowrap;
+}
+
+.gaze-sens-btn:hover {
+  color: #e2e8f0;
+  background: rgba(148, 163, 184, 0.15);
+}
+
+.gaze-sens-btn.active {
+  background: rgba(0, 243, 255, 0.18);
+  border-color: #00f3ff;
+  color: #00f3ff;
+  box-shadow: 0 0 8px rgba(0, 243, 255, 0.25);
+}
+
+.gaze-sens-btn.active.off {
+  background: rgba(148, 163, 184, 0.2);
+  border-color: #64748b;
+  color: #cbd5e1;
+  box-shadow: none;
 }
 
 .toggle-mute-btn {

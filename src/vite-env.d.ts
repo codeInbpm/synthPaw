@@ -9,6 +9,31 @@ export interface SystemMetrics {
   totalMemMb: number;
 }
 
+export interface KeyInputPayload {
+  key: string;
+  keyCode: number;
+  time: number;
+}
+
+export interface MouseMovePayload {
+  x: number;
+  y: number;
+  dx?: number;
+  dy?: number;
+  lookX?: number;
+  lookY?: number;
+  rot?: number;
+  time: number;
+}
+
+export interface MouseClickPayload {
+  button: 'left' | 'right' | 'middle' | 'other';
+  action: 'down' | 'up';
+  x: number;
+  y: number;
+  time: number;
+}
+
 export interface ElectronAPI {
   minimizeWindow: () => void;
   closeWindow: () => void;
@@ -24,6 +49,13 @@ export interface ElectronAPI {
   setStore: (key: string, value: any) => Promise<boolean>;
   onSystemMetricsUpdate: (callback: (metrics: SystemMetrics) => void) => void;
   getSystemMetrics: () => Promise<SystemMetrics>;
+
+  // 全局键鼠事件监听与控制
+  onKeyInput: (callback: (payload: KeyInputPayload) => void) => () => void;
+  onMouseMove: (callback: (payload: MouseMovePayload) => void) => () => void;
+  onMouseClick: (callback: (payload: MouseClickPayload) => void) => () => void;
+  setKeyMouseSyncEnabled: (enabled: boolean) => Promise<boolean>;
+  getKeyMouseSyncStatus: () => Promise<boolean>;
 }
 
 declare global {

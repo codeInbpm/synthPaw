@@ -12,6 +12,13 @@ export default defineConfig({
     electron([
       {
         entry: path.join(__dirname, "electron/main.ts"),
+        vite: {
+          build: {
+            rollupOptions: {
+              external: ["uiohook-napi"],
+            },
+          },
+        },
       },
       {
         entry: path.join(__dirname, "electron/preload.ts"),

@@ -1,24 +1,37 @@
 import { ref } from 'vue';
 import type { PetState } from '../state-machine/types';
 
+export const DEFAULT_MODEL_ID = 'shinchan';
+
+// 清单为空时的占位（index.json 读取失败时不会渲染出任何东西，但也不会抛错）
+const EMPTY_MODEL: PetModelMeta = {
+  id: '',
+  name: '模型未加载',
+  description: '未找到 public/models/index.json',
+  renderer: 'spritesheet',
+};
+
 export interface PetModelMeta {
   id: string;
   name: string;
   description: string;
-  kind: 'original' | 'codex';
+  /** 头层图片：存在时该模型会做真正的转头（只转头部图层） */
+  headLayer?: string;
+  /** 挖空头部的身体图，仅在有 headLayer 时使用 */
+  bodyLayer?: string;
+  /** 颈部轴心，形如 "49.7% 49.5%" */
+  headPivot?: string;
+  renderer: 'spritesheet';
+  kind?: string;
   spritesheet?: string;
   poster?: string;
   preview?: string;
+  eyesSheet?: string;
+  hasEyes?: boolean;
+  cellWidth?: number;
+  cellHeight?: number;
   avatarIcon?: string;
   tags?: string[];
-}
-
-export interface OutfitMeta {
-  id: string;
-  name: string;
-  description: string;
-  themeColor: string;
-  suitClass: string;
 }
 
 export interface AccessoryMeta {
@@ -28,161 +41,6 @@ export interface AccessoryMeta {
   description: string;
 }
 
-// 预置模型库（默认原创猫娘 + codex-pets 精选模型，尤其是用户指定的 Bocchi、Dimo、Ikkun、Rem、耿鬼、Atri、Denia 等）
-export const PRESET_MODELS: PetModelMeta[] = [
-  {
-    id: 'default-cyber-cat',
-    name: '经典赛博猫娘',
-    description: '原创二次元赛博猫耳少女，搭载神经脉冲与动态算力过载指示',
-    kind: 'original',
-    avatarIcon: '🐱',
-    tags: ['原创', '二次元', '交互式SVG'],
-  },
-  {
-    id: 'bocchi-chibi',
-    name: '波奇酱 (Bocchi)',
-    description: 'A chibi Bocchi companion for Codex.',
-    kind: 'codex',
-    spritesheet: '/models/bocchi-chibi/spritesheet.webp',
-    poster: '/models/bocchi-chibi/poster.webp',
-    preview: '/models/bocchi-chibi/preview.webp',
-    avatarIcon: '🎸',
-    tags: ['动漫', '孤独摇滚', '粉毛'],
-  },
-  {
-    id: 'dimo-stand',
-    name: 'Dimo 幻兽',
-    description: '蓝白色萌系龙猫小幻兽，勇敢且元气满满。',
-    kind: 'codex',
-    spritesheet: '/models/dimo-stand/spritesheet.webp',
-    poster: '/models/dimo-stand/poster.webp',
-    preview: '/models/dimo-stand/preview.webp',
-    avatarIcon: '🐾',
-    tags: ['幻兽', '龙猫', '元气'],
-  },
-  {
-    id: 'ikkun',
-    name: '坤坤 (ikkun)',
-    description: '经典中分发型、背带裤圆眼团雀风宠物。',
-    kind: 'codex',
-    spritesheet: '/models/ikkun/spritesheet.webp',
-    poster: '/models/ikkun/poster.webp',
-    preview: '/models/ikkun/preview.webp',
-    avatarIcon: '🏀',
-    tags: ['团雀', '背带裤', '篮球'],
-  },
-  {
-    id: 'chibi-rem',
-    name: '雷姆 (Rem)',
-    description: '从零开始的异世界生活，温柔而坚定的蓝发女仆蕾姆。',
-    kind: 'codex',
-    spritesheet: '/models/chibi-rem/spritesheet.webp',
-    poster: '/models/chibi-rem/poster.webp',
-    preview: '/models/chibi-rem/preview.webp',
-    avatarIcon: '💙',
-    tags: ['Re0', '女仆', '二次元'],
-  },
-  {
-    id: 'alpha-gengar',
-    name: '耿鬼 (Gengar)',
-    description: '幽灵系宝可梦耿鬼，红眼坏笑紫胖子。',
-    kind: 'codex',
-    spritesheet: '/models/alpha-gengar/spritesheet.webp',
-    poster: '/models/alpha-gengar/poster.webp',
-    preview: '/models/alpha-gengar/preview.webp',
-    avatarIcon: '👻',
-    tags: ['宝可梦', '幽灵', '恶作剧'],
-  },
-  {
-    id: 'atri',
-    name: '亚托莉 (Atri)',
-    description: '高性能萝莉机娘伴侣，陪伴你写代码与桌边互动。',
-    kind: 'codex',
-    spritesheet: '/models/atri/spritesheet.webp',
-    poster: '/models/atri/poster.webp',
-    preview: '/models/atri/preview.webp',
-    avatarIcon: '🎀',
-    tags: ['机娘', '萌系', '二次元'],
-  },
-  {
-    id: 'denia',
-    name: '德妮娅 (Denia)',
-    description: '粉紫发二次元偶像风萌宠少女。',
-    kind: 'codex',
-    spritesheet: '/models/denia/spritesheet.webp',
-    poster: '/models/denia/poster.webp',
-    preview: '/models/denia/preview.webp',
-    avatarIcon: '🌸',
-    tags: ['二次元', '偶像', '萌妹'],
-  },
-  {
-    id: 'hu-tao-1-pet',
-    name: '小胡桃 (Hu Tao)',
-    description: '古灵精怪的往生堂堂主小胡桃。',
-    kind: 'codex',
-    spritesheet: '/models/hu-tao-1-pet/spritesheet.webp',
-    poster: '/models/hu-tao-1-pet/poster.webp',
-    preview: '/models/hu-tao-1-pet/preview.webp',
-    avatarIcon: '🦋',
-    tags: ['原神', '胡桃', '元气'],
-  },
-  {
-    id: 'tabbit',
-    name: '哆啦A梦 (Doraemon)',
-    description: '可爱的蓝胖子机器猫，口袋里装满惊喜。',
-    kind: 'codex',
-    spritesheet: '/models/tabbit/spritesheet.webp',
-    poster: '/models/tabbit/poster.webp',
-    preview: '/models/tabbit/preview.webp',
-    avatarIcon: '🔔',
-    tags: ['童年回忆', '机器猫', '经典'],
-  },
-  {
-    id: 'the-knight',
-    name: '小骑士 (The Knight)',
-    description: '空洞骑士，手持骨钉的小小英雄。',
-    kind: 'codex',
-    spritesheet: '/models/the-knight/spritesheet.webp',
-    poster: '/models/the-knight/poster.webp',
-    preview: '/models/the-knight/preview.webp',
-    avatarIcon: '🗡️',
-    tags: ['空洞骑士', '探险', '骨钉'],
-  },
-];
-
-// 默认赛博猫娘换衣服预设
-export const PRESET_OUTFITS: OutfitMeta[] = [
-  {
-    id: 'cyber-default',
-    name: '机能电光战衣',
-    description: '经典天蓝色二次元渐变发色与电光青赛博机动战衣',
-    themeColor: '#00f3ff',
-    suitClass: 'suit-cyber-default',
-  },
-  {
-    id: 'cyber-maid',
-    name: '赛博甜心女仆',
-    description: '粉黑霓虹配色、可爱女仆领带与发带装扮',
-    themeColor: '#ff4081',
-    suitClass: 'suit-cyber-maid',
-  },
-  {
-    id: 'cyber-hacker',
-    name: '极客暗影风衣',
-    description: '深黑紫矩阵流光、特工墨镜与酷飒机体风衣',
-    themeColor: '#a855f7',
-    suitClass: 'suit-cyber-hacker',
-  },
-  {
-    id: 'cyber-summer',
-    name: '薄荷夏日水手',
-    description: '薄荷绿水手领、清凉日光配饰与活力泳装',
-    themeColor: '#10b981',
-    suitClass: 'suit-cyber-summer',
-  },
-];
-
-// 全模型通用的趣味挂件 / 配饰
 export const PRESET_ACCESSORIES: AccessoryMeta[] = [
   {
     id: 'none',
@@ -232,44 +90,94 @@ export const CODEX_ANIMATION_MAP: Record<PetState, { row: number; frames: number
   speak: { row: 8, frames: 6, frameDurationMs: 160 }, // review
   drag: { row: 4, frames: 5, frameDurationMs: 120 }, // jumping in air
   sick: { row: 5, frames: 8, frameDurationMs: 280 }, // failed/sick 虚弱低迷
+  typing: { row: 1, frames: 8, frameDurationMs: 100 }, // 敲键盘：快速敏捷踏步/敲打占位
+  mouseMove: { row: 8, frames: 6, frameDurationMs: 130 }, // 鼠标移动：专注交互/手部探出占位
+  mouseClick: { row: 4, frames: 5, frameDurationMs: 110 }, // 鼠标点击：敏捷下压动作占位
 };
 
+function normalizeExternalModel(raw: any): PetModelMeta {
+  return {
+    id: String(raw.id || ''),
+    name: String(raw.name || raw.id || '未命名模型'),
+    description: String(raw.description || ''),
+    renderer: 'spritesheet',
+    kind: raw.kind ? String(raw.kind) : undefined,
+    spritesheet: raw.spritesheet ? String(raw.spritesheet) : undefined,
+    poster: raw.poster ? String(raw.poster) : undefined,
+    preview: raw.preview ? String(raw.preview) : undefined,
+    eyesSheet: raw.eyesSheet ? String(raw.eyesSheet) : undefined,
+    hasEyes: Boolean(raw.hasEyes),
+    headLayer: raw.headLayer ? String(raw.headLayer) : undefined,
+    bodyLayer: raw.bodyLayer ? String(raw.bodyLayer) : undefined,
+    headPivot: raw.headPivot ? String(raw.headPivot) : undefined,
+    cellWidth: Number(raw.cellWidth) || 192,
+    cellHeight: Number(raw.cellHeight) || 208,
+    avatarIcon: raw.avatarIcon ? String(raw.avatarIcon) : undefined,
+    tags: Array.isArray(raw.tags) ? raw.tags.map(String) : undefined,
+  };
+}
+
 class ModelManager {
+  // 动态模型清单（全部来自 public/models/index.json，加模型不需要改代码）
+  public models = ref<PetModelMeta[]>([]);
+  public isModelsLoaded = ref<boolean>(false);
+
   // 当前模型
-  public currentModelId = ref<string>('default-cyber-cat');
-  // 当前服装（猫娘）
-  public currentOutfitId = ref<string>('cyber-default');
+  public currentModelId = ref<string>(DEFAULT_MODEL_ID);
   // 当前挂件/配饰
   public currentAccessoryId = ref<string>('none');
   // 自定义本地图片立绘
   public customAvatarUrl = ref<string | null>(null);
 
   constructor() {
+    this.loadModels();
     this.loadFromStorage();
   }
 
-  public get currentModel(): PetModelMeta {
-    return PRESET_MODELS.find(m => m.id === this.currentModelId.value) || PRESET_MODELS[0];
+  public async loadModels(): Promise<void> {
+    let rawList: any[] = [];
+    try {
+      if ((window as any).electronAPI?.getModels) {
+        const res = await (window as any).electronAPI.getModels();
+        if (Array.isArray(res)) {
+          rawList = res;
+        }
+      } else {
+        const resp = await fetch('/models/index.json');
+        if (resp.ok) {
+          const json = await resp.json();
+          if (Array.isArray(json)) {
+            rawList = json;
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('[ModelManager] Failed to load models index:', e);
+    }
+
+    this.models.value = rawList.map(normalizeExternalModel).filter((m) => m.id);
+    if (!this.models.value.length) {
+      console.warn('[ModelManager] 模型清单为空，检查 public/models/index.json');
+    } else if (!this.models.value.some((m) => m.id === this.currentModelId.value)) {
+      // 存的是已被删掉的模型（如旧版猫娘）→ 回落到清单第一个
+      this.currentModelId.value = this.models.value[0].id;
+    }
+    this.isModelsLoaded.value = true;
   }
 
-  public get currentOutfit(): OutfitMeta {
-    return PRESET_OUTFITS.find(o => o.id === this.currentOutfitId.value) || PRESET_OUTFITS[0];
+  public get currentModel(): PetModelMeta {
+    const list = this.models.value;
+    return list.find((m) => m.id === this.currentModelId.value) || list[0] || EMPTY_MODEL;
   }
 
   public get currentAccessory(): AccessoryMeta {
-    return PRESET_ACCESSORIES.find(a => a.id === this.currentAccessoryId.value) || PRESET_ACCESSORIES[0];
+    return PRESET_ACCESSORIES.find((a) => a.id === this.currentAccessoryId.value) || PRESET_ACCESSORIES[0];
   }
 
-  // 切换模型
-  public setModel(modelId: string) {
+  // 切换模型（persist=false 用于自检/审计，避免把临时切换写进用户配置）
+  public setModel(modelId: string, persist = true) {
     this.currentModelId.value = modelId;
-    this.saveToStorage();
-  }
-
-  // 切换衣服
-  public setOutfit(outfitId: string) {
-    this.currentOutfitId.value = outfitId;
-    this.saveToStorage();
+    if (persist) this.saveToStorage();
   }
 
   // 切换配饰
@@ -288,7 +196,6 @@ class ModelManager {
   public async saveToStorage() {
     const data = {
       modelId: this.currentModelId.value,
-      outfitId: this.currentOutfitId.value,
       accessoryId: this.currentAccessoryId.value,
       customAvatarUrl: this.customAvatarUrl.value || '',
     };
@@ -311,13 +218,11 @@ class ModelManager {
   // 加载持久化数据
   public async loadFromStorage() {
     let loaded = false;
-    // 优先从 Electron store 读取
     if ((window as any).electronAPI?.getStore) {
       try {
         const stored = await (window as any).electronAPI.getStore('pet.modelState');
         if (stored) {
           if (stored.modelId) this.currentModelId.value = stored.modelId;
-          if (stored.outfitId) this.currentOutfitId.value = stored.outfitId;
           if (stored.accessoryId) this.currentAccessoryId.value = stored.accessoryId;
           if (stored.customAvatarUrl) this.customAvatarUrl.value = stored.customAvatarUrl;
           loaded = true;
@@ -327,14 +232,12 @@ class ModelManager {
       }
     }
 
-    // fallback 到 localStorage
     if (!loaded) {
       try {
         const local = localStorage.getItem('synthpaw_model_state');
         if (local) {
           const parsed = JSON.parse(local);
           if (parsed.modelId) this.currentModelId.value = parsed.modelId;
-          if (parsed.outfitId) this.currentOutfitId.value = parsed.outfitId;
           if (parsed.accessoryId) this.currentAccessoryId.value = parsed.accessoryId;
           if (parsed.customAvatarUrl) this.customAvatarUrl.value = parsed.customAvatarUrl;
         }

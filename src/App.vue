@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from "vue";
+import { ref, onMounted, onUnmounted, computed, watch, nextTick } from "vue";
 import CyberAnimePet from "./components/Pet/CyberAnimePet.vue";
+import CyberDeskProps from "./components/Pet/CyberDeskProps.vue";
+import GazeDebugOverlay from "./components/Pet/GazeDebugOverlay.vue";
+import ModelAuditOverlay from "./components/Pet/ModelAuditOverlay.vue";
 import CyberControlCenter from "./components/Menu/CyberControlCenter.vue";
 import { petStateMachine, STATE_METAS } from "./core/state-machine/petStateMachine";
 import type { PetState } from "./core/state-machine/types";
 import { cyberSound } from "./core/sound/cyberSound";
 import { moodSystem } from "./core/mood-system/moodSystem";
-import { modelManager, type PetModelMeta, type OutfitMeta, type AccessoryMeta } from "./core/pet-models/modelManager";
+import { modelManager, type PetModelMeta, type AccessoryMeta } from "./core/pet-models/modelManager";
 import { windowSync } from "./core/sync/windowSync";
+import { globalHeadTracker, type GazeSensitivity } from "./core/motion/headTracker";
 
 // 状态机与情绪系统响应式引用
 const currentState = petStateMachine.currentState;
@@ -49,6 +53,138 @@ const systemMetrics = ref<{
 let lastOverloadState = false;
 let lastHotState = false;
 let bubbleTimer: number | null = null;
+
+// 键鼠同步开关与道具展示状态
+const isKeyMouseSyncEnabled = ref(true);
+
+// ?gazeDebug=1 调试浮层开关（支持 URL 参数 / GAZE_DEBUG=1 / Ctrl+Shift+G 热切换）
+const isGazeDebug = ref(new URLSearchParams(window.location.search).get('gazeDebug') === '1');
+
+// 全模型回归自检（?modelAudit=1 或 Ctrl+Shift+M）。审计期间切换模型不写存储，
+// 退出时恢复进入前的模型，避免把临时切换变成用户的默认模型。
+const isModelAudit = ref(new URLSearchParams(window.location.search).get('modelAudit') === '1');
+
+const openModelAudit = () => {
+  isModelAudit.value = true;
+};
+
+const closeModelAudit = () => {
+  isModelAudit.value = false;
+  // 审计期间一律 setModel(id, false) 不写存储，所以这里直接按存储回读即可。
+  // 比记录「进入时的 id」可靠：不依赖入口时机（启动参数 / 快捷键都一样）。
+  void modelManager.loadFromStorage();
+};
+
+// 宠物舞台引用与本地中心偏移上报（优先测实际角色画布，避免配件/蒸汽层撑大包围盒）
+const petStageRef = ref<HTMLElement | null>(null);
+let stageResizeObserver: ResizeObserver | null = null;
+
+const reportPetCenterOffset = () => {
+  const stageEl = petStageRef.value;
+  if (!stageEl) return;
+  const targetEl =
+    (stageEl.querySelector('.codex-model-view') as HTMLElement | null) ||
+    (stageEl.querySelector('.custom-sprite-img') as HTMLElement | null) ||
+    (stageEl.querySelector('.cyber-anime-pet') as HTMLElement | null) ||
+    stageEl;
+  const rect = targetEl.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+
+  const offset = {
+    x: rect.left + rect.width / 2,
+    y: rect.top + rect.height / 2,
+  };
+  if ((window as any).electronAPI?.updatePetCenterOffset) {
+    (window as any).electronAPI.updatePetCenterOffset(offset);
+  }
+};
+
+const scheduleCenterOffsetReport = () => {
+  nextTick(() => {
+    reportPetCenterOffset();
+  });
+};
+
+watch(petScale, () => {
+  scheduleCenterOffsetReport();
+});
+
+watch(() => modelManager.currentModelId.value, () => {
+  scheduleCenterOffsetReport();
+});
+
+// 键鼠同步实体键帽浮显列表（参考 Bongo Cat / Clack-Clack 风格，从键盘正上方飞出）
+export interface FloatingKeyItem {
+  id: number;
+  label: string;
+  type: 'key' | 'click' | 'move';
+  count: number;
+  lastUpdateTime: number;
+  icon?: string;
+  x: number;
+  bottom: number;
+  rotation: number;
+}
+
+const floatingKeys = ref<FloatingKeyItem[]>([]);
+let floatingKeyIdSeq = 0;
+let unsubKeyInput: (() => void) | null = null;
+let unsubMouseMove: (() => void) | null = null;
+let unsubMouseClick: (() => void) | null = null;
+
+const pushFloatingBadge = (label: string, type: 'key' | 'click' | 'move', icon?: string) => {
+  const now = Date.now();
+  // 检查是否为同键快速连续敲击（合并连击并刷新存活时间，防止无意义 DOM 膨胀）
+  if (floatingKeys.value.length > 0) {
+    const lastItem = floatingKeys.value[floatingKeys.value.length - 1];
+    if (lastItem.label === label && lastItem.type === type && now - lastItem.lastUpdateTime < 350) {
+      lastItem.count++;
+      lastItem.lastUpdateTime = now;
+      return;
+    }
+  }
+
+  const id = ++floatingKeyIdSeq;
+  // 键盘横向范围从 65px 到 165px，按键从对应键盘位置散开飞出
+  let startX = 110;
+  let startBottom = 48;
+  let rot = Math.floor(Math.random() * 24) - 12; // -12° ~ +12° 可爱微倾斜
+
+  if (type === 'click') {
+    // 鼠标点击：从左侧鼠标（x: 15 ~ 30px）正上方弹射
+    startX = 18 + Math.floor(Math.random() * 14);
+    startBottom = 60;
+    rot = Math.floor(Math.random() * 12) - 6;
+  } else {
+    // 键盘打字：从身前机械键盘上方发射
+    startX = 55 + Math.floor(Math.random() * 95);
+    startBottom = 75 + Math.floor(Math.random() * 10);
+  }
+
+  const newItem: FloatingKeyItem = {
+    id,
+    label,
+    type,
+    count: 1,
+    lastUpdateTime: now,
+    icon,
+    x: startX,
+    bottom: startBottom,
+    rotation: rot,
+  };
+
+  floatingKeys.value.push(newItem);
+  if (floatingKeys.value.length > 6) {
+    floatingKeys.value.shift();
+  }
+
+  window.setTimeout(() => {
+    const idx = floatingKeys.value.findIndex(k => k.id === id);
+    if (idx !== -1) {
+      floatingKeys.value.splice(idx, 1);
+    }
+  }, 850);
+};
 
 // JS 拖动辅助变量
 let isMouseDown = false;
@@ -136,6 +272,19 @@ const getDialogForState = (state: PetState): string => {
       "动不了了...机体运转效率降到 30% 了...",
       "指挥官...不要丢下生病的我不管呜..."
     ],
+    typing: [
+      "（噼里啪啦快速敲键）指挥官输入手速好快！数据流超频写入中！",
+      "键轴敲击的声音真好听...哒哒哒！",
+      "指令吞吐量暴涨！神经元网络共鸣中！"
+    ],
+    mouseMove: [
+      "（小爪悄悄跟着光标晃动）瞄准光标...捕捉中！",
+      "指针移动轨迹已捕捉，动作非常丝滑！"
+    ],
+    mouseClick: [
+      "（啪嗒一下按下去）捕获到一次高频点击指令！",
+      "精准命中目标地址！爪子已就绪！"
+    ],
   };
 
   const list = defaultList[state] || defaultList.idle;
@@ -189,20 +338,9 @@ const handleModelChanged = (model: PetModelMeta) => {
     'hu-tao-1-pet': '大丘丘病了二丘丘瞧，往生堂小胡桃来给你加油打气啦！',
     'tabbit': '叮当当~ 机器猫在此！需要从四次元口袋里拿什么道具吗？',
     'the-knight': '（静默拔出骨钉，眼神坚毅地注视着代码）...',
-    'default-cyber-cat': '已切换回经典原创赛博猫耳少女形态！神经元连接完毕！',
+    'shinchan': '我是野原新之助，五岁！今天也要元气满满地捣乱哦~',
   };
   triggerBubble(modelDialogs[model.id] || `已成功切换为【${model.name}】形态！`);
-};
-
-// 换衣服事件响应
-const handleOutfitChanged = (outfit: OutfitMeta) => {
-  const outfitDialogs: Record<string, string> = {
-    'cyber-default': '换上了经典机能电光战衣，电量已充满！',
-    'cyber-maid': '主...主人！今天的代码编译还顺利吗？女仆猫娘随时为您服务！',
-    'cyber-hacker': '暗影极客特工装已穿戴，已开启全屏代码入侵矩阵模式。',
-    'cyber-summer': '换上清凉薄荷夏日装啦！好舒服，感觉算力完全不会发热了呢！',
-  };
-  triggerBubble(outfitDialogs[outfit.id] || `换上了新装扮【${outfit.name}】！指挥官觉得好看吗？`);
 };
 
 // 换配饰事件响应
@@ -413,6 +551,7 @@ const triggerLanding = () => {
   isLanding.value = true;
   setTimeout(() => {
     isLanding.value = false;
+    reportPetCenterOffset();
   }, 600);
 
   triggerBubble("呼...终于回到安全基底了。");
@@ -501,11 +640,22 @@ onMounted(async () => {
     showBubble.value = false;
   }, 4500);
 
-  // 从本地加载缩放
+  // 从本地加载缩放与键鼠同步状态
   try {
     if ((window as any).electronAPI?.getStore) {
       const savedScale = await (window as any).electronAPI.getStore('pet.scale');
       if (savedScale) petScale.value = savedScale;
+      const savedSync = await (window as any).electronAPI.getStore('settings.keyMouseSync');
+      if (typeof savedSync === 'boolean') isKeyMouseSyncEnabled.value = savedSync;
+      const savedSens = await (window as any).electronAPI.getStore('settings.gazeSensitivity');
+      if (savedSens && ['off', 'low', 'medium', 'high'].includes(savedSens)) {
+        globalHeadTracker.setSensitivity(savedSens as GazeSensitivity);
+      } else {
+        const savedHeadTrack = await (window as any).electronAPI.getStore('settings.headTrackEnabled');
+        if (typeof savedHeadTrack === 'boolean') {
+          globalHeadTracker.setEnabled(savedHeadTrack);
+        }
+      }
     }
   } catch (e) {
     console.warn(e);
@@ -519,6 +669,35 @@ onMounted(async () => {
         triggerBubble("呀！重力感应器报警了！快放我下来！");
       } else if (state === 'landed') {
         triggerLanding();
+      }
+    });
+  }
+
+  // 监听全局键鼠同步事件
+  if ((window as any).electronAPI?.onKeyInput) {
+    unsubKeyInput = (window as any).electronAPI.onKeyInput((payload: any) => {
+      petStateMachine.recordInteraction();
+      petStateMachine.setState('typing');
+      pushFloatingBadge(payload.key, 'key', '⌨️');
+    });
+  }
+
+  if ((window as any).electronAPI?.onMouseMove) {
+    unsubMouseMove = (window as any).electronAPI.onMouseMove((payload: any) => {
+      petStateMachine.recordInteraction();
+      if (payload && typeof payload.dx === 'number' && typeof payload.dy === 'number') {
+        globalHeadTracker.updateRelativePosition(payload.dx, payload.dy);
+      }
+    });
+  }
+
+  if ((window as any).electronAPI?.onMouseClick) {
+    unsubMouseClick = (window as any).electronAPI.onMouseClick((payload: any) => {
+      petStateMachine.recordInteraction();
+      if (payload.action === 'down') {
+        petStateMachine.setState('mouseClick');
+        const btnLabel = payload.button === 'left' ? 'L-Click' : (payload.button === 'right' ? 'R-Click' : 'Click');
+        pushFloatingBadge(btnLabel, 'click', '🖱️');
       }
     });
   }
@@ -543,11 +722,29 @@ onMounted(async () => {
   // 全局键盘监听
   window.addEventListener('mousemove', handleGlobalMouseMove);
   window.addEventListener('mouseup', handleGlobalMouseUp);
+  window.addEventListener('resize', reportPetCenterOffset);
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && showControlCenter.value) {
       closeControlCenter();
+    } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'g') {
+      e.preventDefault();
+      isGazeDebug.value = !isGazeDebug.value;
+    } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'm') {
+      e.preventDefault();
+      if (isModelAudit.value) closeModelAudit();
+      else openModelAudit();
     }
   });
+
+  // 监听宠物舞台尺寸变化并实测上报中心偏移
+  if (typeof ResizeObserver !== 'undefined' && petStageRef.value) {
+    stageResizeObserver = new ResizeObserver(() => {
+      reportPetCenterOffset();
+    });
+    stageResizeObserver.observe(petStageRef.value);
+  }
+  scheduleCenterOffsetReport();
+  window.setTimeout(reportPetCenterOffset, 300);
 
   // 跨窗口广播同步响应
   windowSync.on((msg) => {
@@ -556,14 +753,37 @@ onMounted(async () => {
     if (msg.type === 'bath') handleBath();
     if (msg.type === 'treat') handleTreat();
     if (msg.type === 'use-item') handleItemUsed(msg.payload);
+    if (msg.type === 'key-mouse-sync-changed') {
+      if (!msg.payload) {
+        floatingKeys.value = [];
+        if (['typing', 'mouseMove', 'mouseClick'].includes(currentState.value)) {
+          petStateMachine.setState(stats.isSick ? 'sick' : 'idle');
+        }
+      }
+    }
+    if (msg.type === 'gaze-sensitivity-changed' && typeof msg.payload === 'string') {
+      globalHeadTracker.setSensitivity(msg.payload as GazeSensitivity);
+    }
+    if (msg.type === 'head-track-enabled-changed' && typeof msg.payload === 'boolean') {
+      globalHeadTracker.setEnabled(msg.payload);
+    }
   });
 });
 
 onUnmounted(() => {
+  if (unsubKeyInput) unsubKeyInput();
+  if (unsubMouseMove) unsubMouseMove();
+  if (unsubMouseClick) unsubMouseClick();
+  if (stageResizeObserver) {
+    stageResizeObserver.disconnect();
+    stageResizeObserver = null;
+  }
+  globalHeadTracker.destroy();
   moodSystem.destroy();
   petStateMachine.destroy();
   window.removeEventListener('mousemove', handleGlobalMouseMove);
   window.removeEventListener('mouseup', handleGlobalMouseUp);
+  window.removeEventListener('resize', reportPetCenterOffset);
 });
 </script>
 
@@ -606,10 +826,12 @@ onUnmounted(() => {
 
       <!-- 宠物舞台（支持整体尺寸缩放） -->
       <div 
+        ref="petStageRef"
         class="pet-stage" 
         :class="{ 'landing-squash': isLanding }"
         :style="{ transform: `scale(${petScale})` }"
         @mousedown="handleMouseDown"
+        @transitionend="reportPetCenterOffset"
       >
         <!-- 摸头交互响应区 -->
         <div 
@@ -619,7 +841,7 @@ onUnmounted(() => {
           @mouseleave="handlePetHeadLeave"
         ></div>
 
-        <!-- 宠物模型渲染组件 -->
+        <!-- 宠物模型渲染组件（支持头部视角全屏鼠标转动追焦） -->
         <CyberAnimePet 
           :state="currentState" 
           :frame="currentFrame" 
@@ -629,6 +851,33 @@ onUnmounted(() => {
           :is-overload="systemMetrics.isOverload"
           :is-hot="systemMetrics.isHot"
         />
+
+        <!-- 3D 赛博机械键盘与鼠标交互桌面道具（宠物敲键盘、操作鼠标） -->
+        <CyberDeskProps 
+          :state="currentState" 
+          :frame="currentFrame" 
+          :enabled="isKeyMouseSyncEnabled" 
+        />
+
+        <!-- 实体按键立体键帽浮显层（参考 Bongo Cat / Clack-Clack 风格，从键盘正上方飞出） -->
+        <div class="cyber-floating-keys-layer">
+          <transition-group name="keycap-fly">
+            <div 
+              v-for="item in floatingKeys" 
+              :key="item.id" 
+              class="solid-keycap-item"
+              :class="item.type"
+              :style="{ 
+                left: `${item.x}px`, 
+                bottom: `${item.bottom}px`,
+                '--rot': `${item.rotation}deg`
+              }"
+            >
+              <span class="keycap-text">{{ item.label }}</span>
+              <span v-if="item.count > 1" class="keycap-combo">×{{ item.count }}</span>
+            </div>
+          </transition-group>
+        </div>
 
         <!-- 躯干下半部拖拽把手区 -->
         <div class="pet-body-drag" title="按住拖拽 SynthPaw（右键打开右侧控制中心，支持图片拖拽换装）"></div>
@@ -697,7 +946,6 @@ onUnmounted(() => {
           @select-custom-image="handleSelectCustomImage"
           @reset-default-avatar="handleResetDefaultAvatar"
           @model-changed="handleModelChanged"
-          @outfit-changed="handleOutfitChanged"
           @accessory-changed="handleAccessoryChanged"
           @item-used="handleItemUsed"
           @minimize="minimizeApp"
@@ -705,6 +953,9 @@ onUnmounted(() => {
         />
       </div>
     </transition>
+    <!-- ?gazeDebug=1 调试浮层 -->
+    <GazeDebugOverlay v-if="isGazeDebug" />
+    <ModelAuditOverlay v-if="isModelAudit" @exit="closeModelAudit" />
   </main>
 </template>
 
@@ -1113,5 +1364,86 @@ onUnmounted(() => {
 .pop-leave-to {
   opacity: 0;
   transform: scale(0.8) translateY(10px);
+}
+
+/* 实体按键立体键帽浮显层（参考 Bongo Cat / Clack-Clack 风格，从键盘正上方飞出） */
+.cyber-floating-keys-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 55;
+}
+
+.solid-keycap-item {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+  border: 1.5px solid #cbd5e1;
+  border-radius: 7px;
+  box-shadow: 0 4px 0 #94a3b8, 0 6px 12px rgba(0, 0, 0, 0.25);
+  color: #0f172a;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'JetBrains Mono', monospace;
+  font-size: 13px;
+  font-weight: 800;
+  pointer-events: none;
+  box-sizing: border-box;
+  transform-origin: center bottom;
+  animation: keycapFlyUp 0.85s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+}
+
+.solid-keycap-item.click {
+  background: linear-gradient(180deg, #fff1f2 0%, #ffe4e6 100%);
+  border-color: #fda4af;
+  box-shadow: 0 4px 0 #fb7185, 0 6px 12px rgba(244, 63, 94, 0.3);
+  color: #e11d48;
+}
+
+.keycap-text {
+  line-height: 1;
+  letter-spacing: 0.5px;
+}
+
+.keycap-combo {
+  margin-left: 2px;
+  font-size: 9px;
+  color: #ea580c;
+  font-weight: 900;
+}
+
+@keyframes keycapFlyUp {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.6) rotate(var(--rot, 0deg));
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0px) scale(1.08) rotate(var(--rot, 0deg));
+  }
+  65% {
+    opacity: 0.95;
+    transform: translateY(-40px) scale(1) rotate(var(--rot, 0deg));
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-75px) scale(0.82) rotate(var(--rot, 0deg));
+  }
+}
+
+.keycap-fly-enter-active,
+.keycap-fly-leave-active {
+  transition: all 0.2s ease;
+}
+
+.keycap-fly-leave-to {
+  opacity: 0;
+  transform: scale(0.5);
 }
 </style>
