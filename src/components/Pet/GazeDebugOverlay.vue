@@ -39,6 +39,10 @@ const fmt = (n: number, digits = 2) => n.toFixed(digits);
       <span>{{ fmt(state.headYaw) }}° · {{ fmt(state.headShiftX) }}, {{ fmt(state.headShiftY) }}px</span>
     </div>
     <div class="dbg-row">
+      <span>eye / dir</span>
+      <span>{{ fmt(state.eyeOffsetX) }}, {{ fmt(state.eyeOffsetY) }}px · {{ currentModel.facing || 'front' }} / {{ state.facingX }}</span>
+    </div>
+    <div class="dbg-row">
       <span>weight</span>
       <span>dist {{ fmt(state.distanceWeight) }} · pivot 50% 45%</span>
     </div>

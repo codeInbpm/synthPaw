@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue';
 import type { PetState } from '../../core/state-machine/types';
-import { modelManager, CODEX_ANIMATION_MAP } from '../../core/pet-models/modelManager';
+import { modelManager, resolveAnim } from '../../core/pet-models/modelManager';
 import { globalHeadTracker } from '../../core/motion/headTracker';
 
 const props = withDefaults(defineProps<{
@@ -29,10 +29,8 @@ const cellHeight = computed(() => currentModel.value.cellHeight || 208);
 const codexFrame = ref(0);
 let codexTimer: number | null = null;
 
-// 根据当前 state 获取当前行与帧数
-const currentCodexAnim = computed(() => {
-  return CODEX_ANIMATION_MAP[props.state] || CODEX_ANIMATION_MAP.idle;
-});
+// 按模型配置解析当前状态该播哪一行与多少帧（打字/点击不再借用走路与跳跃行）
+const currentCodexAnim = computed(() => resolveAnim(currentModel.value, props.state));
 
 const startCodexLoop = () => {
   if (codexTimer) clearInterval(codexTimer);
@@ -92,10 +90,9 @@ const tracker = globalHeadTracker.getState();
 // 无头层模型的整层轴心：颈部偏上，倾斜读作「扭身」而不是「要倒」
 const BODY_PIVOT_ORIGIN = '50% 45%';
 
-// 有独立头层时：身体只跟 1/4 的倾斜，其余交给头层。两者同吃一个 headYaw、同帧启动，
-// 所以差异是「转动 vs 倾斜」，不是「头比身体慢半拍」。
-const BODY_YAW_GAIN_WITH_HEAD = 0.25;
-const HEAD_YAW_EXTRA = 1.35;
+// 有独立头层时：身体分担 65%，头层额外叠 45%（合计 1.1× 约 ±17.6°；头相对身体仅 ±7.2°，稳在颈口补底安全区内不断裂）
+const BODY_YAW_GAIN_WITH_HEAD = 0.65;
+const HEAD_YAW_EXTRA = 0.45;
 
 // 头层只在直立姿态生效：躺下/跳跃的帧里脖子位置完全不同，固定头层会切错
 const HEAD_LAYER_STATES: PetState[] = ['idle', 'bored', 'speak', 'walk', 'typing'];
@@ -138,15 +135,58 @@ const hasHeadLayer = computed(() => {
   return !!m.headLayer && !!m.bodyLayer && !sheetMisaligned.value && HEAD_LAYER_STATES.includes(props.state);
 });
 
-/** 身体层（无头层时即原有的整层变换；S1.5 确认保留等距 rotate） */
-const bodyGazeTransform = computed(() => {
-  const gain = hasHeadLayer.value ? BODY_YAW_GAIN_WITH_HEAD : 1;
-  const yaw = tracker.headYaw * gain;
-  return `translate(${tracker.headShiftX}px, ${tracker.headShiftY}px) rotate(${yaw}deg)`;
+const hasEyesLayer = computed(() => {
+  const m = currentModel.value;
+  if (!m.eyesLayer || sheetMisaligned.value) return false;
+  return hasHeadLayer.value || !!m.noEyesBaseLayer;
 });
 
-/** 头部层在身体变换之上再叠的额外旋转 */
-const headGazeTransform = computed(() => `rotate(${tracker.headYaw * HEAD_YAW_EXTRA}deg)`);
+/** 底层精灵图：有头层用挖空身体图；无头层但有眼层用无损去眼底图；否则用原图 */
+const baseSpriteSrc = computed(() => {
+  const m = currentModel.value;
+  if (hasHeadLayer.value && m.bodyLayer) return m.bodyLayer;
+  if (hasEyesLayer.value && m.noEyesBaseLayer) return m.noEyesBaseLayer;
+  return m.spritesheet;
+});
+
+/**
+ * 结合模型原图默认朝向（facing）与鼠标期望朝向（tracker.facingX）计算水平翻面：
+ * - facing='left' （原图朝左）：鼠标在右(+1) 才翻面(-1)
+ * - facing='right'（原图朝右）：鼠标在左(-1) 才翻面(-1)
+ * - facing='front'（原图纯正）：不翻面(+1)，避免发饰/小幽灵左右瞬移
+ */
+const renderFlipX = computed<1 | -1>(() => {
+  const facing = currentModel.value.facing || 'front';
+  const lookDir = tracker.facingX;
+  if (facing === 'left') return lookDir === 1 ? -1 : 1;
+  if (facing === 'right') return lookDir === -1 ? -1 : 1;
+  return 1;
+});
+
+/** 模型级转头阻尼：头层是大片白/浅色的模型转太狠会糊成一团，用 yawGain 压小 */
+const modelYawGain = computed(() => currentModel.value.yawGain ?? 1);
+
+/** 身体层（平移 -> 旋转 -> 水平翻面，保证位移与倾斜始终严格朝向鼠标） */
+const bodyGazeTransform = computed(() => {
+  const gain = hasHeadLayer.value ? BODY_YAW_GAIN_WITH_HEAD : 1;
+  const yaw = tracker.headYaw * gain * modelYawGain.value;
+  return `translate(${tracker.headShiftX}px, ${tracker.headShiftY}px) rotate(${yaw}deg) scaleX(${renderFlipX.value})`;
+});
+
+/** 头部层在身体镜像坐标系之上再叠的额外旋转（乘以 renderFlipX 抵消父层 scaleX(-1) 镜像反转） */
+const headGazeTransform = computed(
+  () => `rotate(${tracker.headYaw * HEAD_YAW_EXTRA * modelYawGain.value * renderFlipX.value}deg)`,
+);
+
+/** 动态眼球层：有头层时随头同步旋转再叠眼球偏移；无头层时直接叠在整层之上指向鼠标 */
+const eyesGazeTransform = computed(() => {
+  const flip = renderFlipX.value;
+  const eyeTx = `translate(${tracker.eyeOffsetX * flip}px, ${tracker.eyeOffsetY}px)`;
+  if (hasHeadLayer.value) {
+    return `rotate(${tracker.headYaw * HEAD_YAW_EXTRA * modelYawGain.value * flip}deg) ${eyeTx}`;
+  }
+  return eyeTx;
+});
 </script>
 
 <template>
@@ -216,13 +256,15 @@ const headGazeTransform = computed(() => `rotate(${tracker.headYaw * HEAD_YAW_EX
         class="gaze-layer"
         :style="{
           transform: bodyGazeTransform,
-          transformOrigin: BODY_PIVOT_ORIGIN
+          /* 有头层时必须和头层绕同一轴心：两个轴心不同的话，挖空的洞会被身体带偏，
+             转头时头与洞错开，浅色脖颈会和身体糊成一条「被拉长的脸」 */
+          transformOrigin: hasHeadLayer ? headPivotOrigin : BODY_PIVOT_ORIGIN
         }"
       >
         <div 
           class="codex-sprite-sheet"
           :style="{
-            backgroundImage: `url(${hasHeadLayer ? currentModel.bodyLayer : currentModel.spritesheet})`,
+            backgroundImage: `url(${baseSpriteSrc})`,
             backgroundPosition: `-${codexFrame * cellWidth}px -${currentCodexAnim.row * cellHeight}px`
           }"
         ></div>
@@ -235,6 +277,18 @@ const headGazeTransform = computed(() => `rotate(${tracker.headYaw * HEAD_YAW_EX
             backgroundImage: `url(${currentModel.headLayer})`,
             backgroundPosition: `-${codexFrame * cellWidth}px -${currentCodexAnim.row * cellHeight}px`,
             transform: headGazeTransform,
+            transformOrigin: headPivotOrigin
+          }"
+        ></div>
+
+        <!-- 动态眼球图层：叠在头层之上，随鼠标实时移动实现眼神专注 -->
+        <div
+          v-if="hasEyesLayer"
+          class="codex-sprite-sheet codex-head-sheet codex-eyes-sheet"
+          :style="{
+            backgroundImage: `url(${currentModel.eyesLayer})`,
+            backgroundPosition: `-${codexFrame * cellWidth}px -${currentCodexAnim.row * cellHeight}px`,
+            transform: eyesGazeTransform,
             transformOrigin: headPivotOrigin
           }"
         ></div>
@@ -298,6 +352,8 @@ const headGazeTransform = computed(() => `rotate(${tracker.headYaw * HEAD_YAW_EX
 <style scoped>
 .cyber-anime-pet {
   position: relative;
+  /* 低于桌面道具层（键盘/鼠标 z-index 48），否则键盘会被身体挡住 */
+  z-index: 10;
   width: 220px;
   height: 250px;
   display: flex;
@@ -369,7 +425,10 @@ const headGazeTransform = computed(() => `rotate(${tracker.headYaw * HEAD_YAW_EX
 /* 头部图层：叠在挖空的身体层上，绕颈部轴心独立旋转 */
 .codex-head-sheet {
   position: absolute;
+  /* 必须 margin:auto 居中，不能只写 inset:0 —— 那样元素会被拉满 220×250 的舞台，
+     视口超出当前 cell，把相邻帧的头/眼睛也框进来，表现为「脸被拉长、眼睛变两个圈」 */
   inset: 0;
+  margin: auto;
   pointer-events: none;
   /* 旋转必然重采样，这里用平滑插值，避免 nearest 旋转产生的锯齿阶梯 */
   image-rendering: auto;
@@ -670,18 +729,9 @@ const headGazeTransform = computed(() => `rotate(${tracker.headYaw * HEAD_YAW_EX
   100% { transform: rotate(360deg); }
 }
 
-/* ================= 全模型打字坐下/微蹲敲击姿态适配 ================= */
-.cyber-anime-pet.typing .codex-model-view,
-.cyber-anime-pet.typing .custom-avatar-wrapper {
-  transform: translateY(14px) scale(0.96, 0.93) !important;
-  transform-origin: center bottom;
-  animation: typingSitBob 0.16s infinite alternate ease-in-out;
-  transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-@keyframes typingSitBob {
-  0% { transform: translateY(13px) scale(0.96, 0.93); }
-  100% { transform: translateY(15px) scale(0.96, 0.92); }
-}
+/* ================= 打字/点击姿态 =================
+   旧做法用 scale(0.96,0.93) 把走路的站姿硬压成「坐着」，实际看起来是整个人被压扁，
+   而且它靠 !important 抢掉行内 transform。现在打字/点击各自播放模型自己的姿态行，
+   位移由 bodyBobY 行内控制（typing -3/1px、mouseClick 2/-1px），这里不再做任何压缩。 */
 
 </style>

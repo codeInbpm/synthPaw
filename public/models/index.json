@@ -13,20 +13,41 @@
     "cellSize": "192x208",
     "cellWidth": 192,
     "cellHeight": 208,
-    "spriteVersion": 1
+    "spriteVersion": 1,
+    "facing": "left",
+    "inputRig": "float",
+    "inputPose": {
+      "typing": 8,
+      "click": 8
+    },
+    "handLine": 0.74,
+    "bodyWidth": 0.57
   },
   {
-    "id": "bocchi-chibi",
-    "name": "Bocchi Chibi",
-    "description": "A chibi Bocchi companion for Codex.",
-    "kind": "person",
-    "spritesheet": "/models/bocchi-chibi/spritesheet.webp",
-    "poster": "/models/bocchi-chibi/poster.webp",
-    "preview": "/models/bocchi-chibi/preview.webp",
+    "id": "malou-office-worker",
+    "name": "马喽（打工人版）",
+    "description": "疲惫却努力打工的猕猴，抱着电脑和保温杯陪你上班——画面里自带「手在电脑上」。",
+    "kind": "animal",
+    "spritesheet": "/models/malou-office-worker/spritesheet.webp",
+    "poster": "/models/malou-office-worker/poster.webp",
+    "preview": "/models/malou-office-worker/preview.webp",
     "cellSize": "192x208",
     "cellWidth": 192,
     "cellHeight": 208,
-    "spriteVersion": 1
+    "spriteVersion": 2,
+    "facing": "left",
+    "inputRig": "off",
+    "inputPose": {
+      "typing": 0,
+      "click": 0
+    },
+    "avatarIcon": "🐒",
+    "tags": [
+      "animal",
+      "working",
+      "desk"
+    ],
+    "floatLine": 0.56
   },
   {
     "id": "dimo-stand",
@@ -39,33 +60,15 @@
     "cellSize": "192x208",
     "cellWidth": 192,
     "cellHeight": 208,
-    "spriteVersion": 1
-  },
-  {
-    "id": "ikkun",
-    "name": "ikkun",
-    "description": "灰色刘海、圆眼红腮、穿黑色背带裤和白色背带的团雀风数字宠物。.",
-    "kind": "object",
-    "spritesheet": "/models/ikkun/spritesheet.webp",
-    "poster": "/models/ikkun/poster.webp",
-    "preview": "/models/ikkun/preview.webp",
-    "cellSize": "192x208",
-    "cellWidth": 192,
-    "cellHeight": 208,
-    "spriteVersion": 1
-  },
-  {
-    "id": "chibi-rem",
-    "name": "Rem",
-    "description": "A tiny Rem with a warm, determined expression.",
-    "kind": "person",
-    "spritesheet": "/models/chibi-rem/spritesheet.webp",
-    "poster": "/models/chibi-rem/poster.webp",
-    "preview": "/models/chibi-rem/preview.webp",
-    "cellSize": "192x208",
-    "cellWidth": 192,
-    "cellHeight": 208,
-    "spriteVersion": 1
+    "spriteVersion": 1,
+    "facing": "left",
+    "inputRig": "float",
+    "inputPose": {
+      "typing": 0,
+      "click": 8
+    },
+    "handLine": 0.67,
+    "bodyWidth": 0.74
   },
   {
     "id": "alpha-gengar",
@@ -78,7 +81,15 @@
     "cellSize": "192x208",
     "cellWidth": 192,
     "cellHeight": 208,
-    "spriteVersion": 1
+    "spriteVersion": 1,
+    "facing": "left",
+    "inputRig": "float",
+    "inputPose": {
+      "typing": 8,
+      "click": 8
+    },
+    "handLine": 0.78,
+    "bodyWidth": 0.73
   },
   {
     "id": "atri",
@@ -91,20 +102,15 @@
     "cellSize": "192x208",
     "cellWidth": 192,
     "cellHeight": 208,
-    "spriteVersion": 1
-  },
-  {
-    "id": "denia",
-    "name": "Denia",
-    "description": "A compact Codex digital pet based on Denia, a pink-haired fantasy girl with ornate blue, black, white, pink, and red details.",
-    "kind": "person",
-    "spritesheet": "/models/denia/spritesheet.webp",
-    "poster": "/models/denia/poster.webp",
-    "preview": "/models/denia/preview.webp",
-    "cellSize": "192x208",
-    "cellWidth": 192,
-    "cellHeight": 208,
-    "spriteVersion": 1
+    "spriteVersion": 1,
+    "facing": "front",
+    "inputRig": "float",
+    "inputPose": {
+      "typing": 8,
+      "click": 8
+    },
+    "handLine": 0.8,
+    "bodyWidth": 0.66
   },
   {
     "id": "hu-tao-1-pet",
@@ -117,20 +123,15 @@
     "cellSize": "192x208",
     "cellWidth": 192,
     "cellHeight": 208,
-    "spriteVersion": 1
-  },
-  {
-    "id": "tabbit",
-    "name": "哆啦a梦",
-    "description": "A cheerful blue-and-white cat-like robot pet inspired by the reference image.",
-    "kind": "creature",
-    "spritesheet": "/models/tabbit/spritesheet.webp",
-    "poster": "/models/tabbit/poster.webp",
-    "preview": "/models/tabbit/preview.webp",
-    "cellSize": "192x208",
-    "cellWidth": 192,
-    "cellHeight": 208,
-    "spriteVersion": 1
+    "spriteVersion": 1,
+    "facing": "front",
+    "inputRig": "float",
+    "inputPose": {
+      "typing": 8,
+      "click": 8
+    },
+    "handLine": 0.78,
+    "bodyWidth": 0.69
   },
   {
     "id": "the-knight",
@@ -143,6 +144,105 @@
     "cellSize": "192x208",
     "cellWidth": 192,
     "cellHeight": 208,
-    "spriteVersion": 1
+    "spriteVersion": 1,
+    "facing": "right",
+    "inputRig": "float",
+    "inputPose": {
+      "typing": 8,
+      "click": 8
+    },
+    "handLine": 0.82,
+    "bodyWidth": 0.54
+  },
+  {
+    "id": "shiho-miyano",
+    "name": "宫野志保",
+    "description": "《名侦探柯南》宫野志保的非官方同人桌宠。工作时一直低头写笔记，支持 16 方向视线动画。",
+    "kind": "person",
+    "spritesheet": "/models/shiho-miyano/spritesheet.webp",
+    "poster": "/models/shiho-miyano/poster.webp",
+    "preview": "/models/shiho-miyano/preview.webp",
+    "cellSize": "192x208",
+    "cellWidth": 192,
+    "cellHeight": 208,
+    "spriteVersion": 2,
+    "facing": "left",
+    "inputRig": "off",
+    "inputPose": {
+      "typing": 0,
+      "click": 0
+    },
+    "floatLine": 0.6
+  },
+  {
+    "id": "office-cat-v1-1-r3",
+    "name": "Office Cat",
+    "description": "Review Cat refined with readable aubergine-purple diagonal pressure typography, expressive punctuation, fast typing, and",
+    "kind": "animal",
+    "spritesheet": "/models/office-cat-v1-1-r3/spritesheet.webp",
+    "headLayer": "/models/office-cat-v1-1-r3/head.webp",
+    "bodyLayer": "/models/office-cat-v1-1-r3/body.webp",
+    "headPivot": "34% 45.2%",
+    "yawGain": 0.55,
+    "poster": "/models/office-cat-v1-1-r3/poster.webp",
+    "preview": "/models/office-cat-v1-1-r3/preview.webp",
+    "cellSize": "192x208",
+    "cellWidth": 192,
+    "cellHeight": 208,
+    "spriteVersion": 2,
+    "facing": "left",
+    "inputRig": "off",
+    "inputPose": {
+      "typing": 0,
+      "click": 0
+    },
+    "floatLine": 0.6
+  },
+  {
+    "id": "maguang",
+    "name": "码光",
+    "description": "Pixel-art chibi programmer pet carrying a classic silver Mac-style laptop with a white breathing light.",
+    "kind": "person",
+    "spritesheet": "/models/maguang/spritesheet.webp",
+    "headLayer": "/models/maguang/head.webp",
+    "bodyLayer": "/models/maguang/body.webp",
+    "headPivot": "49.5% 44.2%",
+    "poster": "/models/maguang/poster.webp",
+    "preview": "/models/maguang/preview.webp",
+    "cellSize": "192x208",
+    "cellWidth": 192,
+    "cellHeight": 208,
+    "spriteVersion": 2,
+    "facing": "left",
+    "inputRig": "off",
+    "inputPose": {
+      "typing": 0,
+      "click": 0
+    },
+    "floatLine": 0.7
+  },
+  {
+    "id": "yorha-sit-2b",
+    "name": "YoRHa Sit-2B",
+    "description": "A calm seated chibi YoRHa-style coding companion with a tiny Emil head perched on her shoulder.",
+    "kind": "person",
+    "spritesheet": "/models/yorha-sit-2b/spritesheet.webp",
+    "headLayer": "/models/yorha-sit-2b/head.webp",
+    "bodyLayer": "/models/yorha-sit-2b/body.webp",
+    "headPivot": "53% 52.5%",
+    "yawGain": 0.6,
+    "poster": "/models/yorha-sit-2b/poster.webp",
+    "preview": "/models/yorha-sit-2b/preview.webp",
+    "cellSize": "192x208",
+    "cellWidth": 192,
+    "cellHeight": 208,
+    "spriteVersion": 1,
+    "facing": "left",
+    "inputRig": "off",
+    "inputPose": {
+      "typing": 0,
+      "click": 0
+    },
+    "floatLine": 0.74
   }
 ]

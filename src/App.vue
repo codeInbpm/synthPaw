@@ -9,7 +9,7 @@ import { petStateMachine, STATE_METAS } from "./core/state-machine/petStateMachi
 import type { PetState } from "./core/state-machine/types";
 import { cyberSound } from "./core/sound/cyberSound";
 import { moodSystem } from "./core/mood-system/moodSystem";
-import { modelManager, type PetModelMeta, type AccessoryMeta } from "./core/pet-models/modelManager";
+import { modelManager, resolveKeycapOrigin, type PetModelMeta, type AccessoryMeta } from "./core/pet-models/modelManager";
 import { windowSync } from "./core/sync/windowSync";
 import { globalHeadTracker, type GazeSensitivity } from "./core/motion/headTracker";
 
@@ -121,8 +121,9 @@ export interface FloatingKeyItem {
   count: number;
   lastUpdateTime: number;
   icon?: string;
-  x: number;
-  bottom: number;
+  // 百分比坐标：相对宠物舞台，随 petScale 一起缩放，不再写死 px
+  xPct: number;
+  yPct: number;
   rotation: number;
 }
 
@@ -145,21 +146,10 @@ const pushFloatingBadge = (label: string, type: 'key' | 'click' | 'move', icon?:
   }
 
   const id = ++floatingKeyIdSeq;
-  // 键盘横向范围从 65px 到 165px，按键从对应键盘位置散开飞出
-  let startX = 110;
-  let startBottom = 48;
-  let rot = Math.floor(Math.random() * 24) - 12; // -12° ~ +12° 可爱微倾斜
 
-  if (type === 'click') {
-    // 鼠标点击：从左侧鼠标（x: 15 ~ 30px）正上方弹射
-    startX = 18 + Math.floor(Math.random() * 14);
-    startBottom = 60;
-    rot = Math.floor(Math.random() * 12) - 6;
-  } else {
-    // 键盘打字：从身前机械键盘上方发射
-    startX = 55 + Math.floor(Math.random() * 95);
-    startBottom = 75 + Math.floor(Math.random() * 10);
-  }
+  // 发射点全部按舞台百分比算，和键盘/鼠标共用同一套几何（resolveKeycapOrigin），
+  // 换模型、改缩放都不会让键帽飞离道具。
+  const origin = resolveKeycapOrigin(modelManager.currentModel, type);
 
   const newItem: FloatingKeyItem = {
     id,
@@ -168,9 +158,9 @@ const pushFloatingBadge = (label: string, type: 'key' | 'click' | 'move', icon?:
     count: 1,
     lastUpdateTime: now,
     icon,
-    x: startX,
-    bottom: startBottom,
-    rotation: rot,
+    xPct: origin.xPct,
+    yPct: origin.yPct,
+    rotation: origin.rot,
   };
 
   floatingKeys.value.push(newItem);
@@ -631,6 +621,33 @@ const handleStateChangeFromCard = (state: PetState) => {
 };
 
 onMounted(async () => {
+  // 截图/回归用的调试口：只在 ?capture=1 时挂载，正常运行完全不存在。
+  // 由 scripts/capture_preview.cjs 驱动，用来逐模型截「待机 / 打字 / 点击」。
+  if (new URLSearchParams(window.location.search).has('capture')) {
+    (window as any).__pet = {
+      models: () => modelManager.models.value.map((m) => m.id),
+      setModel: (id: string) => modelManager.setModel(id, false),
+      setState: (state: PetState) => petStateMachine.setState(state),
+      type: (label = 'A') => pushFloatingBadge(label, 'key', '⌨️'),
+      click: () => pushFloatingBadge('L-Click', 'click', '🖱️'),
+      hideBubble: () => { showBubble.value = false; },
+      // 截图用：直接喂一个「鼠标相对宠物中心的位移」，绕过真实光标
+      gaze: (dx: number, dy = 0) => globalHeadTracker.updateRelativePosition(dx, dy),
+      gazeDebug: () => ({ ...globalHeadTracker.getState() }),
+      // 截图用：把状态按住不放，避免 800ms 后自动回 idle 导致拍到的不是想要的状态
+      pin: (state: PetState) => {
+        clearInterval((window as any).__pinTimer);
+        petStateMachine.setState(state);
+        (window as any).__pinTimer = window.setInterval(() => petStateMachine.setState(state), 120);
+      },
+      unpin: () => clearInterval((window as any).__pinTimer),
+      info: () => {
+        const m = modelManager.currentModel;
+        return { id: m.id, rig: m.inputRig ?? 'desk', handLine: m.handLine ?? 0.8, state: currentState.value };
+      },
+    };
+  }
+
   // 确保窗口尺寸能容纳宠物 + 右侧控制面板
   if ((window as any).electronAPI?.setWindowSize) {
     (window as any).electronAPI.setWindowSize(700, 480);
@@ -841,42 +858,46 @@ onUnmounted(() => {
           @mouseleave="handlePetHeadLeave"
         ></div>
 
-        <!-- 宠物模型渲染组件（支持头部视角全屏鼠标转动追焦） -->
-        <CyberAnimePet 
-          :state="currentState" 
-          :frame="currentFrame" 
-          :custom-sprite-url="customAvatarUrl"
-          :cpu-usage="systemMetrics.cpuUsage"
-          :mem-usage="systemMetrics.memUsage"
-          :is-overload="systemMetrics.isOverload"
-          :is-hot="systemMetrics.isHot"
-        />
+        <!-- 宠物画布：严格 220×250，键盘/鼠标/键帽的百分比都以它为基准。
+             以前直接挂在 .pet-stage 上，而 stage 还含状态胶囊，导致道具整体下沉到脚底以外。 -->
+        <div class="pet-canvas">
+          <!-- 宠物模型渲染组件（支持头部视角全屏鼠标转动追焦） -->
+          <CyberAnimePet 
+            :state="currentState" 
+            :frame="currentFrame" 
+            :custom-sprite-url="customAvatarUrl"
+            :cpu-usage="systemMetrics.cpuUsage"
+            :mem-usage="systemMetrics.memUsage"
+            :is-overload="systemMetrics.isOverload"
+            :is-hot="systemMetrics.isHot"
+          />
 
-        <!-- 3D 赛博机械键盘与鼠标交互桌面道具（宠物敲键盘、操作鼠标） -->
-        <CyberDeskProps 
-          :state="currentState" 
-          :frame="currentFrame" 
-          :enabled="isKeyMouseSyncEnabled" 
-        />
+          <!-- 3D 赛博机械键盘与鼠标交互桌面道具（宠物敲键盘、操作鼠标） -->
+          <CyberDeskProps 
+            :state="currentState" 
+            :frame="currentFrame" 
+            :enabled="isKeyMouseSyncEnabled" 
+          />
 
-        <!-- 实体按键立体键帽浮显层（参考 Bongo Cat / Clack-Clack 风格，从键盘正上方飞出） -->
-        <div class="cyber-floating-keys-layer">
-          <transition-group name="keycap-fly">
-            <div 
-              v-for="item in floatingKeys" 
-              :key="item.id" 
-              class="solid-keycap-item"
-              :class="item.type"
-              :style="{ 
-                left: `${item.x}px`, 
-                bottom: `${item.bottom}px`,
-                '--rot': `${item.rotation}deg`
-              }"
-            >
-              <span class="keycap-text">{{ item.label }}</span>
-              <span v-if="item.count > 1" class="keycap-combo">×{{ item.count }}</span>
-            </div>
-          </transition-group>
+          <!-- 实体按键立体键帽浮显层（参考 Bongo Cat / Clack-Clack 风格，从键盘正上方飞出） -->
+          <div class="cyber-floating-keys-layer">
+            <transition-group name="keycap-fly">
+              <div 
+                v-for="item in floatingKeys" 
+                :key="item.id" 
+                class="solid-keycap-item"
+                :class="item.type"
+                :style="{ 
+                  left: `${item.xPct}%`, 
+                  bottom: `${item.yPct}%`,
+                  '--rot': `${item.rotation}deg`
+                }"
+              >
+                <span class="keycap-text">{{ item.label }}</span>
+                <span v-if="item.count > 1" class="keycap-combo">×{{ item.count }}</span>
+              </div>
+            </transition-group>
+          </div>
         </div>
 
         <!-- 躯干下半部拖拽把手区 -->
@@ -1145,6 +1166,15 @@ onUnmounted(() => {
   cursor: grabbing;
 }
 
+/* 宠物画布：定死 220×250，与 CyberAnimePet 容器一致。
+   键盘、鼠标、键帽的百分比全部以它为基准，换成 stage 就会把道具挤到脚底以外。 */
+.pet-canvas {
+  position: relative;
+  width: 220px;
+  height: 250px;
+  flex: 0 0 auto;
+}
+
 .pet-stage.landing-squash {
   animation: squashLanding 0.55s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
@@ -1374,7 +1404,7 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 55;
+  z-index: 60;
 }
 
 .solid-keycap-item {
@@ -1382,16 +1412,16 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 6px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
   background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
   border: 1.5px solid #cbd5e1;
-  border-radius: 7px;
-  box-shadow: 0 4px 0 #94a3b8, 0 6px 12px rgba(0, 0, 0, 0.25);
+  border-radius: 5px;
+  box-shadow: 0 2px 0 #94a3b8, 0 3px 6px rgba(0, 0, 0, 0.25);
   color: #0f172a;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'JetBrains Mono', monospace;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 800;
   pointer-events: none;
   box-sizing: border-box;
@@ -1402,7 +1432,7 @@ onUnmounted(() => {
 .solid-keycap-item.click {
   background: linear-gradient(180deg, #fff1f2 0%, #ffe4e6 100%);
   border-color: #fda4af;
-  box-shadow: 0 4px 0 #fb7185, 0 6px 12px rgba(244, 63, 94, 0.3);
+  box-shadow: 0 2px 0 #fb7185, 0 3px 6px rgba(244, 63, 94, 0.3);
   color: #e11d48;
 }
 
@@ -1412,8 +1442,8 @@ onUnmounted(() => {
 }
 
 .keycap-combo {
-  margin-left: 2px;
-  font-size: 9px;
+  margin-left: 1px;
+  font-size: 8px;
   color: #ea580c;
   font-weight: 900;
 }

@@ -519,19 +519,26 @@ ipcMain.handle('models-get-list', () => {
 
     return list.map((item: any) => {
       const id = String(item.id || '');
-      // 头层按文件探测：目录里有 head.webp + body.webp 就自动启用转头，不需要在 index.json 里声明
+      // 头层与眼层按文件探测：head+body 启用转头；eyes 配合 head 或 body-no-eyes 启用动态眼球
       const headPath = id ? path.join(modelsDir, id, 'head.webp') : '';
       const bodyPath = id ? path.join(modelsDir, id, 'body.webp') : '';
+      const eyesPath = id ? path.join(modelsDir, id, 'eyes.webp') : '';
+      const noEyesBasePath = id ? path.join(modelsDir, id, 'body-no-eyes.webp') : '';
       const hasHeadLayer = Boolean(headPath && bodyPath && fs.existsSync(headPath) && fs.existsSync(bodyPath));
+      const hasNoEyesBase = Boolean(noEyesBasePath && fs.existsSync(noEyesBasePath));
+      const hasEyesLayer = Boolean(eyesPath && fs.existsSync(eyesPath) && (hasHeadLayer || hasNoEyesBase));
       return {
         ...item,
         id,
         renderer: 'spritesheet',
+        facing: item.facing === 'left' || item.facing === 'right' ? item.facing : 'front',
         spritesheet: resolveModelAssetUrl(modelsDir, item.spritesheet),
         poster: resolveModelAssetUrl(modelsDir, item.poster),
         preview: resolveModelAssetUrl(modelsDir, item.preview),
         headLayer: resolveModelAssetUrl(modelsDir, hasHeadLayer ? (item.headLayer || `/models/${id}/head.webp`) : undefined),
         bodyLayer: resolveModelAssetUrl(modelsDir, hasHeadLayer ? (item.bodyLayer || `/models/${id}/body.webp`) : undefined),
+        noEyesBaseLayer: resolveModelAssetUrl(modelsDir, hasNoEyesBase ? `/models/${id}/body-no-eyes.webp` : undefined),
+        eyesLayer: resolveModelAssetUrl(modelsDir, hasEyesLayer ? (item.eyesLayer || `/models/${id}/eyes.webp`) : undefined),
         headPivot: hasHeadLayer ? resolveHeadPivot(modelsDir, id, item.headPivot) : undefined,
         cellWidth: Number(item.cellWidth) || 192,
         cellHeight: Number(item.cellHeight) || 208,

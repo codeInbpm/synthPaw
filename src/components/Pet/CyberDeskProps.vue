@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { PetState } from '../../core/state-machine/types';
+import { modelManager, resolveDeskMetrics } from '../../core/pet-models/modelManager';
 
 const props = withDefaults(defineProps<{
   state: PetState;
@@ -10,24 +11,45 @@ const props = withDefaults(defineProps<{
   enabled: true,
 });
 
-// 是否处于键盘打字状态（独立触发键盘）
-const isTyping = computed(() => props.enabled && props.state === 'typing');
+// 道具怎么演由模型声明决定，代码不再猜「这个模型有没有手」
+const rig = computed(() => modelManager.currentModel.inputRig ?? 'desk');
 
-// 是否处于鼠标操作状态（独立触发手边鼠标）
-const isMouseActive = computed(() => props.enabled && (props.state === 'mouseMove' || props.state === 'mouseClick'));
+// 键盘宽高、鼠标位置、底边高度全部由 handLine + bodyWidth 推出来
+const metrics = computed(() => resolveDeskMetrics(modelManager.currentModel));
 
-// 是否处于鼠标点击按下
+// 点击鼠标时键盘也留在桌上：否则只剩一只鼠标孤零零飘在角色左边，更像贴图
+const showKeyboard = computed(
+  () => props.enabled && rig.value === 'desk' && (props.state === 'typing' || props.state === 'mouseClick'),
+);
+
+const isMouseActive = computed(
+  () => props.enabled && props.state === 'mouseClick' && rig.value === 'desk',
+);
+
 const isMouseDown = computed(() => props.state === 'mouseClick');
+
+// 敲击反馈：键盘上左右两颗键交替亮起，跟着动画帧走
+const leftKeyLit = computed(() => props.state === 'typing' && props.frame % 2 === 0);
+const rightKeyLit = computed(() => props.state === 'typing' && props.frame % 2 === 1);
 </script>
 
 <template>
   <div class="cyber-desk-container">
-    <!-- 1. 独立键盘单元：仅在打字（typing）时出现，出现在坐下/微蹲的模型身前正下方 -->
+    <!-- 1. 机械键盘：顶边压在手沿线上，宽度跟角色上身走，左右两端正好垫在角色两只手下 -->
     <transition name="keyboard-slide">
-      <div v-if="isTyping" class="keyboard-unit">
-        <!-- 机械键盘道具 -->
-        <div class="desk-keyboard">
-          <svg viewBox="0 0 220 74" width="160" height="54" fill="none" class="keyboard-svg">
+      <div
+        v-if="showKeyboard"
+        class="keyboard-unit"
+        :style="{ bottom: metrics.kbBottom, width: metrics.kbW + 'px', height: metrics.kbH + 'px' }"
+      >
+        <div class="desk-keyboard" :style="{ width: metrics.kbW + 'px', height: metrics.kbH + 'px' }">
+          <svg
+            viewBox="0 0 220 74"
+            :width="metrics.kbW"
+            :height="metrics.kbH"
+            fill="none"
+            class="keyboard-svg"
+          >
             <defs>
               <linearGradient id="kbBaseGrad" x1="0%" y1="0%" x2="0%" y2="100%">
                 <stop offset="0%" stop-color="#1e293b" />
@@ -43,7 +65,7 @@ const isMouseDown = computed(() => props.state === 'mouseClick');
             <!-- 键盘底座 -->
             <rect x="5" y="8" width="210" height="62" rx="7" fill="#090d16" />
             <rect x="5" y="5" width="210" height="62" rx="7" fill="url(#kbBaseGrad)" stroke="url(#kbRimGrad)" stroke-width="1.8" />
-            
+
             <!-- 键帽第 1 排 -->
             <g class="kb-row kb-row-1" fill="#f8fafc" stroke="#cbd5e1" stroke-width="0.7">
               <rect x="12" y="11" width="12" height="8" rx="2" />
@@ -61,7 +83,7 @@ const isMouseDown = computed(() => props.state === 'mouseClick');
               <rect x="192" y="11" width="16" height="8" rx="2" fill="#e2e8f0" />
             </g>
 
-            <!-- 键帽第 2 排（敲击时交替亮起发光） -->
+            <!-- 键帽第 2 排 -->
             <g class="kb-row kb-row-2" fill="#f8fafc" stroke="#cbd5e1" stroke-width="0.7">
               <rect x="12" y="22" width="16" height="9" rx="2" fill="#e2e8f0" />
               <rect x="31" y="22" width="12" height="9" rx="2" :fill="frame % 4 === 0 ? '#38bdf8' : '#f8fafc'" />
@@ -104,45 +126,31 @@ const isMouseDown = computed(() => props.state === 'mouseClick');
               <rect x="171" y="46" width="14" height="11" rx="2" />
               <rect x="188" y="46" width="20" height="11" rx="2" />
             </g>
+
+            <!-- 被按亮的键：左右交替（对应两只手的位置） -->
+            <rect x="37" y="46" width="14" height="11" rx="2" fill="#00f3ff" :opacity="leftKeyLit ? 0.9 : 0.12" />
+            <rect x="154" y="46" width="14" height="11" rx="2" fill="#00f3ff" :opacity="rightKeyLit ? 0.9 : 0.12" />
           </svg>
           <div class="kb-glow-burst"></div>
-        </div>
-
-        <!-- 键盘上方的交替敲打猫爪 -->
-        <div class="cat-paws-typing">
-          <div class="cat-paw paw-left" :class="{ 'paw-down': frame % 2 === 0, 'paw-up': frame % 2 === 1 }">
-            <svg viewBox="0 0 40 44" width="28" height="32" fill="none">
-              <ellipse cx="20" cy="22" rx="15" ry="13" fill="#3e2723" />
-              <ellipse cx="20" cy="25" rx="6.5" ry="5" fill="#ffb6c1" />
-              <circle cx="13" cy="16" r="2.4" fill="#ffb6c1" />
-              <circle cx="20" cy="13" r="2.6" fill="#ffb6c1" />
-              <circle cx="27" cy="16" r="2.4" fill="#ffb6c1" />
-            </svg>
-          </div>
-
-          <div class="cat-paw paw-right" :class="{ 'paw-down': frame % 2 === 1, 'paw-up': frame % 2 === 0 }">
-            <svg viewBox="0 0 40 44" width="28" height="32" fill="none">
-              <ellipse cx="20" cy="22" rx="15" ry="13" fill="#3e2723" />
-              <ellipse cx="20" cy="25" rx="6.5" ry="5" fill="#ffb6c1" />
-              <circle cx="13" cy="16" r="2.4" fill="#ffb6c1" />
-              <circle cx="20" cy="13" r="2.6" fill="#ffb6c1" />
-              <circle cx="27" cy="16" r="2.4" fill="#ffb6c1" />
-            </svg>
-          </div>
         </div>
       </div>
     </transition>
 
-    <!-- 2. 独立鼠标单元：仅在移动或点击鼠标（mouseMove/mouseClick）时出现，出现在模型的手边 -->
+    <!-- 2. 鼠标：和键盘落在同一条台面线上，摆在键盘左端外侧 -->
     <transition name="mouse-slide">
-      <div 
-        v-if="isMouseActive" 
-        class="mouse-unit" 
-        :class="{ 'mouse-pressed': isMouseDown, 'mouse-moving': state === 'mouseMove' }"
+      <div
+        v-if="isMouseActive"
+        class="mouse-unit"
+        :class="{ 'mouse-pressed': isMouseDown }"
+        :style="{
+          left: metrics.mouseLeft,
+          bottom: metrics.mouseBottom,
+          width: metrics.mouseW + 'px',
+          height: metrics.mouseH + 'px',
+        }"
       >
-        <!-- 手边鼠标道具 -->
-        <div class="desk-mouse-box">
-          <svg viewBox="0 0 40 60" width="30" height="45" fill="none" class="mouse-svg">
+        <div class="desk-mouse-box" :style="{ width: metrics.mouseW + 'px', height: metrics.mouseH + 'px' }">
+          <svg viewBox="0 0 40 60" :width="metrics.mouseW" :height="metrics.mouseH" fill="none" class="mouse-svg">
             <ellipse cx="20" cy="34" rx="16" ry="24" fill="#090d16" opacity="0.6" />
             <ellipse cx="20" cy="30" rx="15" ry="23" fill="#ffffff" stroke="#94a3b8" stroke-width="1.6" />
             <line x1="20" y1="8" x2="20" y2="28" stroke="#94a3b8" stroke-width="1.3" />
@@ -151,17 +159,6 @@ const isMouseDown = computed(() => props.state === 'mouseClick');
             <path v-else d="M6 25 Q20 30 34 25" stroke="#00f3ff" stroke-width="1.5" stroke-linecap="round" fill="none" opacity="0.8" />
           </svg>
           <span v-if="isMouseDown" class="mouse-click-ripple"></span>
-        </div>
-
-        <!-- 按在手边鼠标上的爪臂 -->
-        <div class="paw-mouse-arm" :class="{ 'arm-press': isMouseDown }">
-          <svg viewBox="0 0 50 70" width="42" height="60" fill="none">
-            <path d="M38 0 C34 25 18 42 12 53 C9 58 11 64 17 66 C24 68 30 62 32 55 C35 44 45 20 48 0 Z" fill="#3e2723" opacity="0.95" />
-            <ellipse cx="20" cy="56" rx="5" ry="4" fill="#ffb6c1" />
-            <circle cx="15" cy="49" r="2" fill="#ffb6c1" />
-            <circle cx="21" cy="47" r="2.2" fill="#ffb6c1" />
-            <circle cx="26" cy="50" r="2" fill="#ffb6c1" />
-          </svg>
         </div>
       </div>
     </transition>
@@ -176,22 +173,19 @@ const isMouseDown = computed(() => props.state === 'mouseClick');
   width: 100%;
   height: 100%;
   pointer-events: none;
-  z-index: 45;
+  /* 高于角色（10）：键盘要挡住角色的前臂与小腿，才有前后关系 */
+  z-index: 48;
 }
 
-/* ================= 1. 独立机械键盘样式与过渡 ================= */
+/* ================= 1. 键盘 ================= */
 .keyboard-unit {
   position: absolute;
-  /* 键盘出现在身前正下方，避开底部的 state-pill */
-  bottom: 24px;
   left: 50%;
   transform: translateX(-50%);
-  width: 170px;
-  height: 60px;
+  transform-origin: center bottom;
   display: flex;
   justify-content: center;
   align-items: flex-end;
-  transform-origin: center bottom;
 }
 
 .keyboard-slide-enter-active {
@@ -208,15 +202,16 @@ const isMouseDown = computed(() => props.state === 'mouseClick');
 
 .desk-keyboard {
   position: relative;
-  width: 160px;
-  height: 54px;
+  /* 躺平在桌面上：后仰 46°，近边放大、远边收窄，才有「摆在身前」的纵深 */
+  transform: perspective(200px) rotateX(46deg);
+  transform-origin: center bottom;
   animation: kbJitter 0.1s infinite alternate;
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
 }
 
 @keyframes kbJitter {
-  0% { transform: translateY(0); }
-  100% { transform: translateY(0.8px); }
+  0% { transform: perspective(200px) rotateX(46deg) translateY(0); }
+  100% { transform: perspective(200px) rotateX(46deg) translateY(0.7px); }
 }
 
 .kb-glow-burst {
@@ -230,47 +225,24 @@ const isMouseDown = computed(() => props.state === 'mouseClick');
   pointer-events: none;
 }
 
-.cat-paws-typing {
+/* 键盘接地阴影：和角色共用同一条台面线 */
+.keyboard-unit::after {
+  content: '';
   position: absolute;
-  top: 0;
   left: 0;
-  width: 100%;
-  height: 100%;
+  right: 0;
+  bottom: -4px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(15, 23, 42, 0.42) 0%, transparent 70%);
+  filter: blur(3px);
+  pointer-events: none;
 }
 
-.cat-paw {
-  position: absolute;
-  bottom: 28px;
-  transition: transform 0.08s cubic-bezier(0.2, 0.8, 0.2, 1);
-  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.4));
-}
-
-.paw-left {
-  left: 45px;
-}
-
-.paw-right {
-  right: 45px;
-}
-
-.cat-paw.paw-down {
-  transform: translateY(11px) scale(0.96);
-}
-
-.cat-paw.paw-up {
-  transform: translateY(-4px) scale(1.02);
-}
-
-/* ================= 2. 独立手边鼠标样式与过渡 ================= */
+/* ================= 2. 鼠标 ================= */
 .mouse-unit {
   position: absolute;
-  /* 鼠标出现在模型左侧手边自然位置 */
-  left: 18px;
-  bottom: 28px;
-  width: 44px;
-  height: 60px;
   transform-origin: center bottom;
-  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.45));
 }
 
 .mouse-slide-enter-active {
@@ -289,23 +261,14 @@ const isMouseDown = computed(() => props.state === 'mouseClick');
   position: absolute;
   left: 0;
   bottom: 0;
-  width: 30px;
-  height: 45px;
   transition: all 0.12s ease-out;
   transform-origin: center bottom;
+  transform: perspective(160px) rotateX(38deg);
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.4));
 }
 
 .mouse-unit.mouse-pressed .desk-mouse-box {
-  transform: scale(0.92) translateY(2px);
-}
-
-.mouse-unit.mouse-moving .desk-mouse-box {
-  animation: mouseHandWiggle 0.22s infinite alternate ease-in-out;
-}
-
-@keyframes mouseHandWiggle {
-  0% { transform: translate(0, 0) rotate(-3deg); }
-  100% { transform: translate(2px, -2px) rotate(3deg); }
+  transform: perspective(160px) rotateX(38deg) scale(0.94) translateY(1px);
 }
 
 .mouse-click-ripple {
@@ -323,18 +286,5 @@ const isMouseDown = computed(() => props.state === 'mouseClick');
 @keyframes ripplePop {
   0% { opacity: 0.95; transform: translateX(-50%) scale(0.5); }
   100% { opacity: 0; transform: translateX(-50%) scale(2.2); }
-}
-
-.paw-mouse-arm {
-  position: absolute;
-  left: 0px;
-  bottom: 4px;
-  transition: transform 0.1s ease;
-  transform-origin: top right;
-  pointer-events: none;
-}
-
-.paw-mouse-arm.arm-press {
-  transform: translateY(3px) scale(0.96);
 }
 </style>

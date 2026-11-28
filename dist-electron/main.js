@@ -7996,17 +7996,20 @@ a.on("open-control-window", () => {
 		if (!l.existsSync(t)) return [];
 		let n = l.readFileSync(t, "utf-8"), r = JSON.parse(n);
 		return Array.isArray(r) ? r.map((t) => {
-			let n = String(t.id || ""), r = n ? c.join(e, n, "head.webp") : "", i = n ? c.join(e, n, "body.webp") : "", a = !!(r && i && l.existsSync(r) && l.existsSync(i));
+			let n = String(t.id || ""), r = n ? c.join(e, n, "head.webp") : "", i = n ? c.join(e, n, "body.webp") : "", a = n ? c.join(e, n, "eyes.webp") : "", o = n ? c.join(e, n, "body-no-eyes.webp") : "", s = !!(r && i && l.existsSync(r) && l.existsSync(i)), u = !!(o && l.existsSync(o)), d = !!(a && l.existsSync(a) && (s || u));
 			return {
 				...t,
 				id: n,
 				renderer: "spritesheet",
+				facing: t.facing === "left" || t.facing === "right" ? t.facing : "front",
 				spritesheet: Do(e, t.spritesheet),
 				poster: Do(e, t.poster),
 				preview: Do(e, t.preview),
-				headLayer: Do(e, a ? t.headLayer || `/models/${n}/head.webp` : void 0),
-				bodyLayer: Do(e, a ? t.bodyLayer || `/models/${n}/body.webp` : void 0),
-				headPivot: a ? ko(e, n, t.headPivot) : void 0,
+				headLayer: Do(e, s ? t.headLayer || `/models/${n}/head.webp` : void 0),
+				bodyLayer: Do(e, s ? t.bodyLayer || `/models/${n}/body.webp` : void 0),
+				noEyesBaseLayer: Do(e, u ? `/models/${n}/body-no-eyes.webp` : void 0),
+				eyesLayer: Do(e, d ? t.eyesLayer || `/models/${n}/eyes.webp` : void 0),
+				headPivot: s ? ko(e, n, t.headPivot) : void 0,
 				cellWidth: Number(t.cellWidth) || 192,
 				cellHeight: Number(t.cellHeight) || 208
 			};
